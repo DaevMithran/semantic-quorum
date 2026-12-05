@@ -46,7 +46,7 @@ const draft = rubricCfg || fallbackCfg ? async (task: string, profiles: Paramete
 } : undefined
 const dc = cfg.deals
 if (cfg.sepoliaRpcUrl && !dc) throw new Error('live ENS hiring requires the Arc deals configuration')
-const resolveSeller = cfg.sepoliaRpcUrl && dc
+const resolveSeller = cfg.sepoliaRpcUrl && dc && catalog.sellers.some((seller) => seller.endpoint)
 	? makeSellerResolver(makeSepoliaRecords(cfg.sepoliaRpcUrl), dc, (sellerId) =>
 			cfg.sellerDirs[sellerId] ? privateKeyToAccount(cfg.sellerKeys[sellerId] ?? dc.sellerKey).address : undefined)
 	: undefined

@@ -72,8 +72,10 @@ Set `CRE_TARGET=arc-settings` (and the deployed `sqController` in `cre/src/workf
 
 ### Live ENSv2 hiring and reputation
 
-Set `SEPOLIA_RPC_URL` in the coordinator to enable live seller profiles. Give each hosted seller an
-`endpoint` in `AGENTS_FILE`. Set `SELLER_KEYS` to a secret JSON map keyed by seller ID if workers use
+When Arc deals and a hosted seller endpoint are configured, the coordinator uses the public
+Sepolia RPC at `https://ethereum-sepolia-rpc.publicnode.com` by default. Set `SEPOLIA_RPC_URL`
+to use another endpoint, or set it to an empty string for the static catalog. Give each ENS seller
+an `endpoint` in `AGENTS_FILE`. Set `SELLER_KEYS` to a secret JSON map keyed by seller ID if workers use
 different Arc wallets. The existing `SELLER_KEY` is the default. For each seller, run
 `bun run scripts/seller-ens-binding.ts <seller-id>` from this directory. Write the printed public text
 records to the corresponding registered Sepolia ENSv2 subname with an authorized resolver wallet.

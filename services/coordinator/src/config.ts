@@ -3,6 +3,7 @@ import type { Address, Hex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { z } from 'zod'
 
+const DEFAULT_SEPOLIA_RPC_URL = 'https://ethereum-sepolia-rpc.publicnode.com'
 const bool = z.enum(['true', 'false']).default('false').transform((v) => v === 'true')
 
 const schema = z.object({
@@ -21,7 +22,7 @@ const schema = z.object({
 	SQ_CONTROLLER_ADDRESS: z.string().default(''),
 	RELAY_PRIVATE_KEY: z.string().default(''),
 	// Marketplace (UI): agent catalog, rubric drafting on 0G, deals on Arc
-	SEPOLIA_RPC_URL: z.string().url().optional(),
+	SEPOLIA_RPC_URL: z.string().url().or(z.literal('')).optional(),
 	AGENTS_FILE: z.string().default('./agents.json'),
 	OG_API_KEY: z.string().default(''),
 	OG_STANDARD_API_KEY: z.string().default(''),
@@ -82,6 +83,7 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
 	const sellerKey = e.SELLER_KEY || k.SELLER_KEY
 	const verdictAuthorityKey = e.VERDICT_AUTHORITY_KEY || k.VERDICT_AUTHORITY_KEY
 	const relayKey = e.RELAY_PRIVATE_KEY || sellerKey
+	const hasDealsConfig = isKey(sellerKey) && isKey(verdictAuthorityKey) && /^0x[0-9a-fA-F]{40}$/.test(e.SQ_CONTROLLER_ADDRESS)
 	if (e.RELAY_ENABLED && (!/^0x[0-9a-fA-F]{40}$/.test(e.SQ_CONTROLLER_ADDRESS) || !/^0x[0-9a-fA-F]{64}$/.test(relayKey ?? ''))) {
 		throw new Error('RELAY_ENABLED needs SQ_CONTROLLER_ADDRESS and a relay payer key (RELAY_PRIVATE_KEY or SELLER_KEY)')
 	}
@@ -100,12 +102,12 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
 			key: relayKey && isKey(relayKey) ? relayKey : undefined,
 		},
 		agentsFile: e.AGENTS_FILE,
-		sepoliaRpcUrl: e.SEPOLIA_RPC_URL,
+		sepoliaRpcUrl: (e.SEPOLIA_RPC_URL ?? (hasDealsConfig ? DEFAULT_SEPOLIA_RPC_URL : undefined)) || undefined,
 		sellerKeys,
 		rubric: routerKey ? { baseUrl: e.OG_BASE_URL.replace(/\/$/, ''), apiKey: routerKey, model: e.RUBRIC_MODEL, trustMode: e.OG_STANDARD_API_KEY ? '' : 'private' } : undefined,
 		rubricFallback: e.OPENROUTER_API_KEY ? { baseUrl: e.OPENROUTER_BASE_URL.replace(/\/$/, ''), apiKey: e.OPENROUTER_API_KEY, model: e.OPENROUTER_MODEL, trustMode: '', providerName: 'OpenRouter' } : undefined,
 		deals:
-			isKey(sellerKey) && isKey(verdictAuthorityKey) && /^0x[0-9a-fA-F]{40}$/.test(e.SQ_CONTROLLER_ADDRESS)
+			hasDealsConfig
 				? {
 						rpcUrl: e.ARC_RPC_URL,
 						chainId: e.ARC_CHAIN_ID,

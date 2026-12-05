@@ -19,5 +19,18 @@ describe('coordinator config', () => {
 		expect(cfg.deals?.sellerKey).toBe(SELLER_KEY)
 		expect(cfg.deals?.verdictAuthority).toBe(privateKeyToAccount(VERDICT_KEY).address)
 		expect(cfg.relay.key).toBe(SELLER_KEY)
+		expect(cfg.sepoliaRpcUrl).toBe('https://ethereum-sepolia-rpc.publicnode.com')
+	})
+
+	test('honors an RPC override and an explicit opt-out', () => {
+		const env = {
+			SELLER_KEY,
+			VERDICT_AUTHORITY_KEY: VERDICT_KEY,
+			SQ_CONTROLLER_ADDRESS: CONTROLLER,
+			ARC_KEYS_FILE: '/file/that/does/not/exist',
+		}
+		expect(loadConfig({ ...env, SEPOLIA_RPC_URL: 'https://sepolia.example.com' }).sepoliaRpcUrl).toBe('https://sepolia.example.com')
+		expect(loadConfig({ ...env, SEPOLIA_RPC_URL: '' }).sepoliaRpcUrl).toBeUndefined()
+		expect(loadConfig({ ARC_KEYS_FILE: env.ARC_KEYS_FILE }).sepoliaRpcUrl).toBeUndefined()
 	})
 })
