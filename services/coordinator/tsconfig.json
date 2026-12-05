@@ -11,5 +11,5 @@
     "skipLibCheck": true,
     "types": ["bun"]
   },
-  "include": ["src/**/*", "test/**/*", "../../cre/src/protocol/**/*"]
+  "include": ["src/**/*", "scripts/**/*", "test/**/*", "../../cre/src/protocol/**/*"]
 }

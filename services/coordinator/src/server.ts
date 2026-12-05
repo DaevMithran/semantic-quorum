@@ -10,6 +10,7 @@ import { makeArcPort, makeSellerRunner, makeWalletDeals } from './deals.ts'
 import { privateKeyToAccount } from 'viem/accounts'
 import { keccak256, toBytes } from 'viem'
 import { draftRubric } from './rubric.ts'
+import { makeSellerResolver, makeSepoliaRecords } from './ens.ts'
 import { Events } from './events.ts'
 import { makeRelay } from './relay.ts'
 import { makeRounds } from './rounds.ts'
@@ -44,9 +45,14 @@ const draft = rubricCfg || fallbackCfg ? async (task: string, profiles: Paramete
 	return { ...(await draftRubric(task, profiles, rubricCfg!)), draftSource: '0g' }
 } : undefined
 const dc = cfg.deals
+if (cfg.sepoliaRpcUrl && !dc) throw new Error('live ENS hiring requires the Arc deals configuration')
+const resolveSeller = cfg.sepoliaRpcUrl && dc
+	? makeSellerResolver(makeSepoliaRecords(cfg.sepoliaRpcUrl), dc, (sellerId) =>
+			cfg.sellerDirs[sellerId] ? privateKeyToAccount(cfg.sellerKeys[sellerId] ?? dc.sellerKey).address : undefined)
+	: undefined
 const deals = dc
 	? makeWalletDeals({
-			arc: makeArcPort({ rpcUrl: dc.rpcUrl, chainId: dc.chainId, kernel: dc.kernel, controller: dc.controller, sellerKey: dc.sellerKey }),
+			arc: makeArcPort({ rpcUrl: dc.rpcUrl, chainId: dc.chainId, kernel: dc.kernel, controller: dc.controller, sellerKey: dc.sellerKey, sellerKeys: Object.values(cfg.sellerKeys) }),
 			addr: { chainId: dc.chainId, kernel: dc.kernel, usdc: dc.usdc, controller: dc.controller, seller: privateKeyToAccount(dc.sellerKey).address, verdictAuthority: dc.verdictAuthority },
 			catalog,
 			board,
@@ -66,10 +72,10 @@ const deals = dc
 				SELLER_TRUST_MODE: cfg.rubric?.trustMode,
 				SELLER_KEY: dc.sellerKey,
 				COORDINATOR_URL: cfg.publicUrl,
-			}, Object.fromEntries(catalog.sellers.map((seller) => [seller.id, seller.model]))),
+			}, Object.fromEntries(catalog.sellers.map((seller) => [seller.id, seller.model])), cfg.sellerKeys),
 		})
 	: undefined
-const app = makeApp(board, events, rounds, { catalog, draft, deals })
+const app = makeApp(board, events, rounds, { catalog, draft, deals, resolveSeller })
 
 Bun.serve({ hostname: cfg.host, port: cfg.port, fetch: app.fetch, idleTimeout: 255 })
 

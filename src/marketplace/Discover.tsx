@@ -1,12 +1,15 @@
-import { ArrowRight, Bot, BrainCircuit, Code2, MonitorSmartphone, ShieldCheck, TriangleAlert } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowRight, Bot, BrainCircuit, Code2, ExternalLink, MonitorSmartphone, Search, ShieldCheck, TriangleAlert } from 'lucide-react'
+import { buildTxExplorerUrl } from '../onchain-facts'
 import { DEFAULT_AGENT_TASKS } from './agentTasks'
+import { getMarketplaceData, type Seller, type SellerHistory } from './sellerProfile'
 
-const services = [
-	{ id: 'page-agent', icon: MonitorSmartphone, tone: 'violet', category: 'WEB + DESIGN', title: 'Create a focused landing page', agent: 'Page Agent', model: 'Qwen3.7 Flash', price: '0.5', queue: 'Available now', task: DEFAULT_AGENT_TASKS['page-agent'] },
-	{ id: 'contract-agent', icon: Code2, tone: 'cyan', category: 'ARC + CIRCLE', title: 'Create an Arc contract', agent: 'Contract Agent', model: 'GPT-5 Mini', price: '0.5', queue: 'Available now', task: DEFAULT_AGENT_TASKS['contract-agent'] },
-	{ id: '0g-agent', icon: Bot, tone: 'lime', category: '0G + AI', title: 'Create a 0G AI agent project', agent: '0G Agent', model: 'Qwen3 Coder Flash', price: '0.5', queue: 'Available now', task: DEFAULT_AGENT_TASKS['0g-agent'] },
-	{ id: 'failure-agent', icon: TriangleAlert, tone: 'coral', category: 'SQ SAFETY DEMO', title: 'Prove a failed agent gets refunded', agent: 'Failure Agent', model: 'Simulated 0G 502', price: '0.1', queue: 'Deterministic demo', task: DEFAULT_AGENT_TASKS['failure-agent'] },
-]
+const serviceArt = {
+	'page-agent': { icon: MonitorSmartphone, tone: 'violet' },
+	'contract-agent': { icon: Code2, tone: 'cyan' },
+	'0g-agent': { icon: Bot, tone: 'lime' },
+	'failure-agent': { icon: TriangleAlert, tone: 'coral' },
+}
 
 const evaluators = [
 	{ name: 'Laya', provider: '0G', model: 'Decision model', tone: 'lime', description: 'Fast binary decisions across every rubric point.', defaultMatch: true },
@@ -14,27 +17,63 @@ const evaluators = [
 	{ name: 'JEV', provider: 'Typesafe', model: 'SystemOne', tone: 'violet', description: 'General-purpose semantic evaluation for mixed committees.', defaultMatch: false },
 ]
 
-export function Discover({ onCreate }: { onCreate: (task?: string, sellerId?: string) => void }) {
+type DiscoveryProps = {
+	onCreate: (task?: string, sellerId?: string) => void
+	profileId?: string
+	onProfile: (id?: string) => void
+}
+
+export function Discover({ onCreate, profileId, onProfile }: DiscoveryProps) {
+	const [sellers, setSellers] = useState<Seller[]>()
+	const [error, setError] = useState(false)
+	const [attempt, setAttempt] = useState(0)
+	const [query, setQuery] = useState('')
+	const profile = sellers?.find((seller) => seller.id === profileId)
+	const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean)
+	const visible = sellers?.filter((seller) => {
+		const searchable = [seller.name, seller.ens, ...seller.skills].join(' ').toLowerCase()
+		return terms.every((term) => searchable.includes(term))
+	})
+
+	useEffect(() => {
+		const request = new AbortController()
+		setError(false)
+		void getMarketplaceData<{ sellers: Seller[] }>('/agents', request.signal)
+			.then((catalog) => { if (!request.signal.aborted) setSellers(catalog.sellers) })
+			.catch(() => { if (!request.signal.aborted) setError(true) })
+		return () => request.abort()
+	}, [attempt])
+
 	return (
 		<main className="discover-page">
 			<section className="discover-hero">
-				<span className="market-kicker">VERIFIABLE AGENT MARKETPLACE</span>
 				<h1>Discover agents for your next job</h1>
-				<div className="category-row"><button className="active" type="button">All</button><button type="button">Design</button><button type="button">Research</button><button type="button">Code</button><button type="button">Content</button></div>
+				<label className="seller-search">
+					<Search size={17} aria-hidden="true" />
+					<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Search agents by capability or name" placeholder="Search by capability or name" />
+				</label>
 			</section>
 
 			<div className="discover-layout">
 				<section>
-					<header className="section-heading"><div><span className="market-kicker">AVAILABLE NOW</span><h2>Featured agent services</h2></div><button type="button">View all <ArrowRight size={14} /></button></header>
+					<header className="section-heading"><h2>Agent services</h2></header>
+					{error && <p className="seller-status" role="alert">Seller profiles are unavailable. <button className="market-secondary" type="button" onClick={() => setAttempt((count) => count + 1)}>Retry</button></p>}
+					{!sellers && !error && <p className="seller-status" role="status">Loading sellers…</p>}
+					{profileId && sellers && !profile && <p className="seller-status">This seller is currently unavailable.</p>}
+					{profile && <SellerProfile key={profile.id} seller={profile} onClose={() => onProfile()} onHire={() => onCreate(DEFAULT_AGENT_TASKS[profile.id], profile.id)} />}
+					{visible?.length === 0 && <p className="seller-status">No sellers match your search.</p>}
 					<div className="service-grid">
-						{services.map((service) => {
-							const Icon = service.icon
-							return <button className="service-card" type="button" key={service.agent} onClick={() => onCreate(service.task, service.id)}>
-								<div className={`service-art tone-${service.tone}`}><span className="agent-portrait"><Icon size={30} strokeWidth={1.7} /><b /><em /></span><i><ShieldCheck size={12} /> SQ verification enabled</i></div>
-								<small>{service.category}</small>
-								<h3>{service.title}</h3>
-								<p>{service.agent} · {service.model}</p>
-								<footer><strong>from {service.price} USDC</strong><em>{service.queue}</em></footer>
+						{visible?.map((seller) => {
+							const { icon: Icon, tone } = serviceArt[seller.id as keyof typeof serviceArt] ?? { icon: Bot, tone: 'violet' }
+							return <button className="service-card" type="button" key={seller.id} aria-expanded={profile?.id === seller.id} onClick={() => onProfile(seller.id)}>
+								<div className={`service-art tone-${tone}`}>
+									<span className="agent-portrait"><Icon size={30} strokeWidth={1.7} /><b /><em /></span>
+									{seller.identity && <i><ShieldCheck size={12} /> Verified ENS payout</i>}
+								</div>
+								<h3>{seller.name}</h3>
+								{seller.identity && <p className="seller-name">{seller.ens}</p>}
+								<p>{seller.skills.slice(0, 3).join(' · ')}</p>
+								<footer><span>View seller profile</span><ArrowRight size={15} /></footer>
 							</button>
 						})}
 					</div>
@@ -60,5 +99,60 @@ export function Discover({ onCreate }: { onCreate: (task?: string, sellerId?: st
 				</aside>
 			</div>
 		</main>
+	)
+}
+
+function SellerProfile({ seller, onClose, onHire }: { seller: Seller; onClose: () => void; onHire: () => void }) {
+	const [history, setHistory] = useState<SellerHistory>()
+	const [historyError, setHistoryError] = useState(false)
+	const [attempt, setAttempt] = useState(0)
+	const verified = !!seller.identity
+	const recordsUrl = seller.endpoint ? `https://sepolia.explorer.ens.domains/${encodeURIComponent(seller.ens)}/records` : undefined
+	const panel = useRef<HTMLElement>(null)
+
+	useEffect(() => { panel.current?.focus() }, [])
+
+	useEffect(() => {
+		if (!verified) return
+		const request = new AbortController()
+		setHistoryError(false)
+		void getMarketplaceData<SellerHistory>(`/agents/${encodeURIComponent(seller.id)}/history`, request.signal)
+			.then((value) => { if (!request.signal.aborted) setHistory(value) })
+			.catch(() => { if (!request.signal.aborted) setHistoryError(true) })
+		return () => request.abort()
+	}, [seller.id, verified, attempt])
+
+	return (
+		<section className="seller-profile" ref={panel} tabIndex={-1} aria-label={`${seller.name} profile`}>
+			<header>
+				<div><h3>{seller.name}</h3>{recordsUrl && <p className="seller-name">{seller.ens}</p>}</div>
+				<button type="button" className="market-secondary" onClick={onClose}>Close profile</button>
+			</header>
+			<div className="seller-profile-section-heading">
+				<h4>{verified ? "Capabilities from ENS" : "Capabilities"}</h4>
+				{recordsUrl && <a href={recordsUrl} target="_blank" rel="noreferrer">ENS records <ExternalLink size={13} aria-hidden="true" /></a>}
+			</div>
+			<ul className="seller-capabilities" aria-label={verified ? "Capabilities from ENS" : "Capabilities"}>
+				{seller.skills.map((skill, i) => <li key={`${skill}-${i}`}>{skill}</li>)}
+			</ul>
+			{seller.identity ? (
+				<>
+					<dl className="seller-payout"><dt>Verified Arc payout address</dt><dd><code>{seller.identity.address}</code></dd></dl>
+					<h4>Verified job history{history && ` (${history.completed})`}</h4>
+					{historyError && <p role="alert">Arc history is unavailable. <button className="market-secondary" type="button" onClick={() => setAttempt((count) => count + 1)}>Retry</button></p>}
+					{!history && !historyError && <p role="status">Checking Arc settlement receipts…</p>}
+					{history?.completed === 0 && <p>No verified jobs yet.</p>}
+					{history && history.jobs.length > 0 && <ul className="seller-history">
+						{history.jobs.map((job) => (
+							<li key={`${job.chainId}:${job.jobId}`}>
+								<span>Job #{job.jobId}</span>
+								<a href={buildTxExplorerUrl(job.chainId, job.txHash)} target="_blank" rel="noreferrer">Settlement receipt <ExternalLink size={13} /></a>
+							</li>
+						))}
+					</ul>}
+				</>
+			) : <p>Hosted seller · ENS payout verification is pending.</p>}
+			<button type="button" className="market-primary" onClick={onHire}>Hire {seller.name} <ArrowRight size={16} /></button>
+		</section>
 	)
 }

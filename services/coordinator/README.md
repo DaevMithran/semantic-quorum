@@ -68,3 +68,24 @@ Set `CRE_TARGET=arc-settings` (and the deployed `sqController` in `cre/src/workf
 ## Tests
 
 `bun test`: CRE output parsing, and rounds wired to the real evaluator code in-process (decisions API, CRE and relay mocked).
+
+
+### Live ENSv2 hiring and reputation
+
+Set `SEPOLIA_RPC_URL` in the coordinator to enable live seller profiles. Give each hosted seller an
+`endpoint` in `AGENTS_FILE`. Set `SELLER_KEYS` to a secret JSON map keyed by seller ID if workers use
+different Arc wallets. The existing `SELLER_KEY` is the default. For each seller, run
+`bun run scripts/seller-ens-binding.ts <seller-id>` from this directory. Write the printed public text
+records to the corresponding registered Sepolia ENSv2 subname with an authorized resolver wallet.
+
+`GET /agents` lists verified hosted sellers with live capabilities and an `identity` containing the
+Arc payout and binding. The prepared deal pins that identity through Arc funding and worker startup.
+`GET /agents/:sellerId/history` lists settled jobs attributable to that ENS identity. The coordinator’s
+saved outcomes supply candidate transactions. Arc must confirm a completed job, the expected
+provider and controller, the identity commitment, and a matching successful settlement event.
+Older jobs without a signed ENS commitment are excluded. Keep `BOARD_DATA_FILE` on a persistent
+volume so completed jobs remain discoverable after restart.
+
+Live seller resolution uses onchain ENS records and requires the payout signer and endpoint to match
+a configured hosted worker. This mode uses the catalog’s default committee in the marketplace
+flow. The current Arc contract still accepts buyer-supplied registration directly.

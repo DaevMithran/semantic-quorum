@@ -8,7 +8,7 @@
     "typecheck": "tsc"
   },
   "dependencies": {
-    "viem": "2.34.0",
+    "viem": "2.57.5",
     "zod": "3.25.76"
   },
   "devDependencies": {

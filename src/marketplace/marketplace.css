@@ -650,24 +650,89 @@
 	margin: 12px 0 24px;
 }
 
-.category-row {
+.seller-search {
 	display: flex;
-	justify-content: center;
-	gap: 8px;
-	margin-top: 14px;
+	align-items: center;
+	gap: 10px;
+	max-width: 400px;
+	margin: 0 auto;
+	padding: 0 12px;
+	border: 1px solid var(--sq-line);
+	border-radius: 8px;
+	background: var(--sq-panel);
+	color: var(--sq-muted);
 }
 
-.category-row button {
-	padding: 7px 13px;
+.seller-search:focus-within { border-color: var(--sq-violet); }
+
+.seller-search input {
+	width: 100%;
+	padding: 11px 0;
+	border: 0;
+	background: transparent;
+	color: var(--sq-ink);
+}
+
+.seller-status { color: var(--sq-muted); }
+.seller-name { overflow-wrap: anywhere; }
+
+.seller-profile {
+	display: grid;
+	gap: 13px;
+	margin: 0 0 18px;
+	padding: 18px;
+	border: 1px solid var(--sq-line);
+	border-radius: 12px;
+	background: var(--sq-panel);
+}
+
+.seller-profile header,
+.seller-profile-section-heading,
+.seller-history li {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.seller-profile h3,
+.seller-profile h4,
+.seller-profile p { margin: 0; }
+
+.seller-profile .seller-name,
+.seller-profile dt { color: var(--sq-muted); }
+.seller-profile .market-primary { justify-self: start; }
+
+.seller-capabilities,
+.seller-history { padding: 0; margin: 0; list-style: none; }
+
+.seller-capabilities { display: flex; gap: 6px; flex-wrap: wrap; }
+.seller-capabilities li {
+	padding: 4px 8px;
 	border: 1px solid var(--sq-line);
 	border-radius: 999px;
-	background: var(--sq-panel);
-	font-size: 11px;
+	font-size: 12px;
 }
 
-.category-row button.active {
-	background: var(--sq-ink);
-	color: var(--sq-bg);
+.seller-payout,
+.seller-payout dd { margin: 0; }
+
+.seller-payout code,
+.review-payout code { overflow-wrap: anywhere; }
+
+.seller-history li {
+	padding: 8px 0;
+	border-top: 1px solid var(--sq-line);
+}
+
+.seller-profile-section-heading a,
+.seller-history a {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	color: var(--sq-violet);
+	text-decoration: underline;
 }
 
 .discover-layout {
@@ -1526,7 +1591,6 @@
 	.discover-page { padding: 35px 16px; }
 	.discover-hero { padding-left: 0; padding-right: 0; }
 	.discover-hero h1 { font-size: 40px; }
-	.category-row { flex-wrap: wrap; }
 	.service-grid { grid-template-columns: 1fr; }
 	.evaluator-market-grid { grid-template-columns: 1fr; }
 	.deal-flow { padding: 24px 16px 50px; }

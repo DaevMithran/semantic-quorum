@@ -9,7 +9,7 @@ import type { Policy, ProfileThresholds } from '../../../cre/src/protocol/types.
 
 const addr = z.string().regex(/^0x[0-9a-fA-F]{40}$/)
 const schema = z.object({
-	sellers: z.array(z.object({ id: z.string(), ens: z.string(), name: z.string(), model: z.string(), runtime: z.string(), skills: z.array(z.string()) })).min(1),
+	sellers: z.array(z.object({ id: z.string(), ens: z.string(), name: z.string(), model: z.string(), runtime: z.string(), endpoint: z.string().url().optional(), skills: z.array(z.string()) })).min(1),
 	judges: z.array(z.object({
 		evaluatorId: z.string(),
 		profileId: z.string(),

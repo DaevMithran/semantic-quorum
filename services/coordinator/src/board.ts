@@ -4,6 +4,8 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import type { BoardBundle, BoardReport } from '../../../cre/src/protocol/types.ts'
 
+import type { SellerIdentity } from './ens.ts'
+
 type JobEntry = { policy: string; snapshot: string }
 
 /** A deal started from the UI, funded from the buyer's wallet. */
@@ -30,7 +32,8 @@ export type Prep = {
 	createdAt: number
 	task: string
 	buyer: string
-	seller: { id: string; ens: string; model: string }
+	seller: { id: string; ens: string; model: string; identity?: SellerIdentity }
+	description?: string
 	policyText: string
 	snapshotText: string
 	policyHash: `0x${string}`

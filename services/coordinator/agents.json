@@ -2,7 +2,8 @@
   "sellers": [
     {
       "id": "page-agent",
-      "ens": "page.agent.semanticquorum.eth",
+      "ens": "page.semanticquorum.eth",
+      "endpoint": "https://sq-coordinator-production.up.railway.app/agents?task=landing%20page",
       "name": "Page Agent",
       "model": "qwen3.7-flash",
       "runtime": "0G Compute Router (TEE-routed)",
@@ -10,7 +11,8 @@
     },
     {
       "id": "contract-agent",
-      "ens": "contract.agent.semanticquorum.eth",
+      "ens": "solidityagent.semanticquorum.eth",
+      "endpoint": "https://sq-coordinator-production.up.railway.app/agents?task=smart%20contract",
       "name": "Contract Agent",
       "model": "gpt-5-mini",
       "runtime": "0G Compute Router",

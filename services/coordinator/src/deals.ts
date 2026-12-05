@@ -7,14 +7,15 @@
 //   4. POST /deals/:jobId/registered    -> verifies registration -> board + seller agent start
 
 import { randomUUID } from 'node:crypto'
-import { type Address, createPublicClient, createWalletClient, decodeFunctionData, defineChain, encodeFunctionData, type Hex, http, isAddressEqual, keccak256, parseAbi, toBytes } from 'viem'
+import { type Address, createPublicClient, createWalletClient, decodeEventLog, decodeFunctionData, defineChain, encodeFunctionData, type Hex, http, isAddressEqual, keccak256, parseAbi, toBytes, TransactionReceiptNotFoundError } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
-import { namehash } from 'viem/ens'
+import { namehash, normalize } from 'viem/ens'
 import { checkPolicy } from '../../../cre/src/protocol/rules.ts'
 import type { Policy } from '../../../cre/src/protocol/types.ts'
 import type { Board, DealRecord, Prep } from './board.ts'
 import { type Catalog, committeeOf, type Seller } from './catalog.ts'
 import type { Events } from './events.ts'
+import { type ResolvedSeller, sellerCommitment } from './ens.ts'
 
 export const KERNEL_ABI = parseAbi([
 	'function createJob(address provider, address evaluator, uint256 expiredAt, string description, address hook) returns (uint256)',
@@ -32,6 +33,7 @@ export const SQ_ABI = parseAbi([
 	'function getConfig(uint256 jobId) view returns (JobConfig)',
 	'function rejectOnTimeout(uint256 jobId)',
 	'function refundFees(uint256 jobId) returns (uint256)',
+	'event JobSettled(uint256 indexed jobId, bool completed, bytes32 reason)',
 ])
 
 export const JOB_STATUS = ['Open', 'Funded', 'Submitted', 'Completed', 'Rejected', 'Expired'] as const
@@ -63,7 +65,8 @@ export type ArcPort = {
 	/** Kernel log topic[1] values in a tx (job id candidates) and the tx sender. */
 	createdJobIds: (txHash: Hex) => Promise<{ from: Address; ids: bigint[] }>
 	getJob: (jobId: bigint) => Promise<JobView>
-	setBudget: (jobId: bigint, amount: bigint) => Promise<Hex> // signed by the seller agent's wallet
+	setBudget: (jobId: bigint, amount: bigint, provider?: Address) => Promise<Hex>
+	confirmedSettlement?: (jobId: bigint, txHash: Hex) => Promise<boolean>
 	blockNumber: () => Promise<bigint>
 	blockTimestamp: () => Promise<bigint>
 	isRegistered: (jobId: bigint) => Promise<boolean>
@@ -74,10 +77,14 @@ export type ArcPort = {
 
 export type Addresses = { chainId: number; kernel: Address; usdc: Address; controller: Address; seller: Address; verdictAuthority: Address }
 
-export const makeArcPort = (o: { rpcUrl: string; chainId: number; kernel: Address; controller: Address; sellerKey: Hex }): ArcPort => {
+export const makeArcPort = (o: { rpcUrl: string; chainId: number; kernel: Address; controller: Address; sellerKey: Hex; sellerKeys?: readonly Hex[] }): ArcPort => {
 	const chain = defineChain({ id: o.chainId, name: 'Arc Testnet', nativeCurrency: { name: 'USDC', symbol: 'USDC', decimals: 18 }, rpcUrls: { default: { http: [o.rpcUrl] } } })
 	const pub = createPublicClient({ chain, transport: http(o.rpcUrl) })
-	const seller = createWalletClient({ account: privateKeyToAccount(o.sellerKey), chain, transport: http(o.rpcUrl) })
+	const defaultSeller = privateKeyToAccount(o.sellerKey).address
+	const sellers = new Map([o.sellerKey, ...(o.sellerKeys ?? [])].map((key) => {
+		const account = privateKeyToAccount(key)
+		return [account.address.toLowerCase(), createWalletClient({ account, chain, transport: http(o.rpcUrl) })] as const
+	}))
 	let queue: Promise<unknown> = Promise.resolve() // one seller tx at a time (nonces)
 	return {
 		createdJobIds: async (hash) => {
@@ -90,7 +97,9 @@ export const makeArcPort = (o: { rpcUrl: string; chainId: number; kernel: Addres
 			const j = await pub.readContract({ address: o.kernel, abi: KERNEL_ABI, functionName: 'getJob', args: [jobId] })
 			return { client: j.client, provider: j.provider, evaluator: j.evaluator, description: j.description, budget: j.budget, expiredAt: j.expiredAt, status: j.status }
 		},
-		setBudget: (jobId, amount) => {
+		setBudget: (jobId, amount, provider = defaultSeller) => {
+			const seller = sellers.get(provider.toLowerCase())
+			if (!seller) throw new DealError('the pinned seller signer is unavailable', 503)
 			const run = queue.then(async () => {
 				const hash = await seller.writeContract({ address: o.kernel, abi: KERNEL_ABI, functionName: 'setBudget', args: [jobId, amount, '0x'] })
 				const r = await pub.waitForTransactionReceipt({ hash })
@@ -99,6 +108,21 @@ export const makeArcPort = (o: { rpcUrl: string; chainId: number; kernel: Addres
 			})
 			queue = run.catch(() => undefined)
 			return run
+		},
+		confirmedSettlement: async (jobId, hash) => {
+			const receipt = await pub.getTransactionReceipt({ hash }).catch((error: unknown) => {
+				if (error instanceof TransactionReceiptNotFoundError) return null
+				throw error
+			})
+			return !!receipt && receipt.status === 'success' && receipt.logs.some((log) => {
+				if (!isAddressEqual(log.address, o.controller)) return false
+				try {
+					const { args } = decodeEventLog({ abi: SQ_ABI, eventName: 'JobSettled', topics: log.topics, data: log.data })
+					return args.jobId === jobId && args.completed
+				} catch {
+					return false
+				}
+			})
 		},
 		blockNumber: () => pub.getBlockNumber(),
 		blockTimestamp: async () => (await pub.getBlock()).timestamp,
@@ -115,16 +139,20 @@ export const makeArcPort = (o: { rpcUrl: string; chainId: number; kernel: Addres
 	}
 }
 
-export type SellerRunner = (sellerId: string, jobId: string, onLine: (line: string) => void) => Promise<number>
+export type SellerRunner = (sellerId: string, jobId: string, onLine: (line: string) => void, provider?: Address) => Promise<number>
 
 /** Runs the matched worker as a child process and streams its log lines. */
 export const makeSellerRunner = (
 	sellerDirs: Record<string, string>,
 	env: Record<string, string | undefined> = {},
 	sellerModels: Record<string, string> = {},
-): SellerRunner => async (sellerId, jobId, onLine) => {
+	sellerKeys: Record<string, Hex> = {},
+): SellerRunner => async (sellerId, jobId, onLine, provider) => {
 	const cwd = sellerDirs[sellerId]
 	if (!cwd) throw new DealError(`no worker service configured for ${sellerId}`, 503)
+	const key = [sellerKeys[sellerId], env.SELLER_KEY as Hex | undefined].find((candidate) =>
+		candidate && (!provider || isAddressEqual(privateKeyToAccount(candidate).address, provider)))
+	if (provider && !key) throw new DealError('the pinned seller worker signer is unavailable', 503)
 	const proc = Bun.spawn(['bun', 'run', 'src/main.ts', jobId], {
 		cwd,
 		stdout: 'pipe',
@@ -133,6 +161,7 @@ export const makeSellerRunner = (
 			...process.env,
 			...Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
 			...(sellerModels[sellerId] ? { SELLER_MODEL: sellerModels[sellerId] } : {}),
+			...(key ? { SELLER_KEY: key } : {}),
 		},
 	})
 	const pump = async (s: ReadableStream<Uint8Array>) => {
@@ -176,6 +205,7 @@ export const makeWalletDeals = (d: WalletDealDeps) => {
 	const now = d.now ?? Date.now
 	const a = d.addr
 	const activeWorkers = new Set<string>()
+	const budgetSetups = new Map<string, Promise<void>>()
 	const call = (label: string, to: Address, data: Hex): Call => ({ label, to, data, value: '0' })
 	const marker = (prepId: string) => `[sq:${prepId}]`
 
@@ -193,7 +223,7 @@ export const makeWalletDeals = (d: WalletDealDeps) => {
 	}
 
 	/** 1. Validate and freeze the rubric + committee; return the createJob call. */
-	const prepare = (req: PrepareRequest, pick: Seller) => {
+	const prepare = (req: PrepareRequest, pick: Seller | ResolvedSeller) => {
 		const problems = checkPolicy(req.policy)
 		if (problems.length) throw new DealError('invalid rubric', 400, problems)
 		const committee = committeeOf(d.catalog, req.evaluatorIds)
@@ -205,12 +235,20 @@ export const makeWalletDeals = (d: WalletDealDeps) => {
 		const snapshotText = JSON.stringify({ version: 'sq-snapshot-1', chainId: a.chainId, controller: a.controller, committee })
 		const expiredAt = BigInt(Math.floor(now() / 1000) + (req.hours ?? 24) * 3600)
 		const prepId = randomUUID().slice(0, 8)
+		const identity = 'identity' in pick ? pick.identity : undefined
+		const provider = identity?.address ?? a.seller
+		const description = [
+			(req.policy.brief ?? 'Semantic Quorum job').slice(0, 200),
+			marker(prepId),
+			...(identity ? [sellerCommitment(identity)] : []),
+		].join(' ')
 		const p: Prep = {
 			prepId,
 			createdAt: now(),
 			task: req.task ?? '',
 			buyer: req.buyer,
-			seller: { id: pick.id, ens: pick.ens, model: pick.model },
+			seller: { id: pick.id, ens: pick.ens, model: pick.model, ...(identity ? { identity } : {}) },
+			description,
 			policyText,
 			snapshotText,
 			policyHash: keccak256(toBytes(policyText)),
@@ -223,19 +261,40 @@ export const makeWalletDeals = (d: WalletDealDeps) => {
 			decisionDeadline: (expiredAt - 7200n).toString(),
 		}
 		d.board.putPrep(p)
-		const description = `${(req.policy.brief ?? 'Semantic Quorum job').slice(0, 200)} ${marker(prepId)}`
 		return {
 			prepId,
 			chainId: a.chainId,
-			summary: { buyer: p.buyer, seller: a.seller, sellerEns: pick.ens, budget: p.budget, feePerReport: p.feePerReport, judgeFeeDeposit: p.deposit, policyHash: p.policyHash, snapshotHash: p.snapshotHash, signatures: 5 },
-			calls: [call('Create the job on Arc', a.kernel, encodeFunctionData({ abi: KERNEL_ABI, functionName: 'createJob', args: [a.seller, a.controller, expiredAt, description, '0x0000000000000000000000000000000000000000'] }))],
+			summary: { buyer: p.buyer, seller: provider, sellerEns: pick.ens, budget: p.budget, feePerReport: p.feePerReport, judgeFeeDeposit: p.deposit, policyHash: p.policyHash, snapshotHash: p.snapshotHash, signatures: 5 },
+			calls: [call('Create the job on Arc', a.kernel, encodeFunctionData({ abi: KERNEL_ABI, functionName: 'createJob', args: [provider, a.controller, expiredAt, description, '0x0000000000000000000000000000000000000000'] }))],
 		}
+	}
+
+	const ensureBudget = (p: Prep, id: bigint, currentBudget: bigint) => {
+		const jobId = id.toString()
+		if (currentBudget === BigInt(p.budget)) return Promise.resolve()
+		const pending = budgetSetups.get(jobId)
+		if (pending) return pending
+		const setup = (async () => {
+			const budgetTx = await d.arc.setBudget(id, BigInt(p.budget), p.seller.identity?.address ?? a.seller)
+			p.txs = { ...p.txs, setBudget: budgetTx }
+			d.board.putPrep(p)
+			const deal = d.board.deal(jobId)
+			if (deal) d.board.putDeal({ ...deal, txs: { ...deal.txs, setBudget: budgetTx } })
+			d.events.add(jobId, 0, 'budget-set', 'ok', { budget: p.budget, txHash: budgetTx })
+		})().finally(() => budgetSetups.delete(jobId))
+		budgetSetups.set(jobId, setup)
+		return setup
 	}
 
 	/** 2. The buyer's createJob landed: check it, have the seller set the budget, return approve + fund. */
 	const created = async (prepId: string, txHash: Hex) => {
 		const p = prep(prepId)
-		if (p.jobId) return { jobId: p.jobId, ...fundCalls(p) } // idempotent
+		if (p.jobId) {
+			const id = BigInt(p.jobId)
+			const job = await d.arc.getJob(id)
+			if (JOB_STATUS[job.status] === 'Open' && !p.txs?.setBudget) await ensureBudget(p, id, job.budget)
+			return { jobId: p.jobId, ...fundCalls(p) }
+		}
 		const { from, ids } = await d.arc.createdJobIds(txHash)
 		if (!isAddressEqual(from, p.buyer as Address)) throw new DealError('that transaction was sent from another wallet', 403)
 		let found: { id: bigint; job: JobView } | undefined
@@ -246,11 +305,14 @@ export const makeWalletDeals = (d: WalletDealDeps) => {
 		if (!found) throw new DealError('no job from this preparation in that transaction')
 		const { id, job } = found
 		if (!isAddressEqual(job.client, p.buyer as Address)) throw new DealError('job client is not the buyer', 403)
-		if (!isAddressEqual(job.provider, a.seller)) throw new DealError('job provider is not our seller agent')
+		const provider = p.seller.identity?.address ?? a.seller
+		if (!isAddressEqual(job.provider, provider)) throw new DealError('job provider does not match the prepared seller')
+		if (p.seller.identity && job.description !== p.description) throw new DealError('job description does not match the prepared seller binding')
 		if (!isAddressEqual(job.evaluator, a.controller)) throw new DealError('job evaluator is not SQController')
 		if (job.expiredAt !== BigInt(p.expiredAt)) throw new DealError('job expiry differs from the preparation')
 		if (JOB_STATUS[job.status] !== 'Open') throw new DealError(`job is ${JOB_STATUS[job.status]}, expected Open`)
 		const jobId = id.toString()
+		if (p.jobId && p.jobId !== jobId) throw new DealError('the preparation already belongs to another Arc job', 409)
 		p.jobId = jobId
 		p.txs = { createJob: txHash }
 		d.board.putPrep(p)
@@ -260,7 +322,7 @@ export const makeWalletDeals = (d: WalletDealDeps) => {
 			funding: 'wallet',
 			task: p.task,
 			createdAt: new Date(now()).toISOString(),
-			seller: { ...p.seller, address: a.seller },
+			seller: { id: p.seller.id, ens: p.seller.ens, model: p.seller.model, address: provider },
 			buyer: p.buyer,
 			budget: p.budget,
 			feePerReport: p.feePerReport,
@@ -271,11 +333,7 @@ export const makeWalletDeals = (d: WalletDealDeps) => {
 		}
 		d.board.putDeal(record)
 		d.events.add(jobId, 0, 'deal-created', 'ok', { seller: p.seller.ens, budget: p.budget, buyer: p.buyer, txHash, committee: record.committee })
-		const budgetTx = await d.arc.setBudget(id, BigInt(p.budget))
-		p.txs.setBudget = budgetTx
-		d.board.putPrep(p)
-		d.board.putDeal({ ...record, txs: { ...record.txs, setBudget: budgetTx } })
-		d.events.add(jobId, 0, 'budget-set', 'ok', { budget: p.budget, txHash: budgetTx })
+		await ensureBudget(p, id, job.budget)
 		return { jobId, ...fundCalls(p) }
 	}
 
@@ -333,7 +391,7 @@ export const makeWalletDeals = (d: WalletDealDeps) => {
 		}
 		const job = await d.arc.getJob(BigInt(jobId))
 		if (JOB_STATUS[job.status] === 'Open') {
-			if (job.budget !== BigInt(p.budget)) throw new DealError('seller budget setup is not complete yet; retry in a moment', 409)
+			await ensureBudget(p, BigInt(jobId), job.budget)
 			return { jobId, stage: 'created' as const, ...(await remainingFundCalls(p)) }
 		}
 		if (JOB_STATUS[job.status] === 'Funded') return { stage: 'funded' as const, ...(await registerCall(jobId)) }
@@ -409,7 +467,7 @@ export const makeWalletDeals = (d: WalletDealDeps) => {
 		void run(p.seller.id, jobId, (line) => {
 			if (/\berror:/i.test(line)) lastError = line.trim().slice(0, 500)
 			d.events.add(jobId, -1, 'seller-log', 'info', { line })
-		})
+		}, p.seller.identity?.address ?? a.seller)
 			.then(
 				async (code) => {
 					d.events.add(jobId, -1, 'seller-exited', code === 0 ? 'ok' : 'failed', { code })
@@ -469,5 +527,34 @@ export const makeWalletDeals = (d: WalletDealDeps) => {
 		return { jobId, calls: [call('Reclaim unused judge fees', a.controller, encodeFunctionData({ abi: SQ_ABI, functionName: 'refundFees', args: [BigInt(jobId)] }))] }
 	}
 
-	return { prepare, created, resume, setup, waitForTransaction, registerCall, registered, retryWorker, workerState, timeoutStatus, refundFeesCall }
+	const sellerHistory = async (seller: Seller) => {
+		const verify = d.arc.confirmedSettlement
+		if (!verify) throw new DealError('seller history requires an Arc receipt reader', 503)
+		const history = []
+		for (const deal of d.board.deals()) {
+			if (deal.seller.id !== seller.id || !deal.prepId) continue
+			const p = d.board.prep(deal.prepId)
+			const identity = p?.seller.identity
+			if (!identity || identity.namehash !== namehash(normalize(seller.ens))) continue
+			const outcome = d.board.outcomes(deal.jobId).find((item) =>
+				item.phase === 'final' && item.status === 'ACCEPT' && /^0x[0-9a-fA-F]{64}$/.test(item.txHash ?? ''))
+			if (!outcome?.txHash || /^0x0{64}$/.test(outcome.txHash)) continue
+			const txHash = outcome.txHash as Hex
+			const id = BigInt(deal.jobId)
+			const job = await d.arc.getJob(id)
+			if (
+				JOB_STATUS[job.status] !== 'Completed' ||
+				!isAddressEqual(job.evaluator, a.controller) ||
+				!isAddressEqual(job.provider, identity.address) ||
+				isAddressEqual(job.client, job.provider) ||
+				job.description !== p.description ||
+				!job.description.endsWith(sellerCommitment(identity)) ||
+				!await verify(id, txHash)
+			) continue
+			history.push({ jobId: deal.jobId, chainId: a.chainId, kernel: a.kernel, controller: a.controller, txHash, provider: job.provider, identity })
+		}
+		return { sellerId: seller.id, ens: seller.ens, completed: history.length, jobs: history }
+	}
+
+	return { sellerHistory, prepare, created, resume, setup, waitForTransaction, registerCall, registered, retryWorker, workerState, timeoutStatus, refundFeesCall }
 }

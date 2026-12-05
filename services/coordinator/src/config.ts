@@ -21,6 +21,7 @@ const schema = z.object({
 	SQ_CONTROLLER_ADDRESS: z.string().default(''),
 	RELAY_PRIVATE_KEY: z.string().default(''),
 	// Marketplace (UI): agent catalog, rubric drafting on 0G, deals on Arc
+	SEPOLIA_RPC_URL: z.string().url().optional(),
 	AGENTS_FILE: z.string().default('./agents.json'),
 	OG_API_KEY: z.string().default(''),
 	OG_STANDARD_API_KEY: z.string().default(''),
@@ -31,6 +32,7 @@ const schema = z.object({
 	OPENROUTER_MODEL: z.string().default('openai/gpt-4.1-nano'),
 	// Railway/hosted deployments provide these directly. ARC_KEYS_FILE remains the local fallback.
 	SELLER_KEY: z.string().default(''),
+	SELLER_KEYS: z.string().optional(),
 	VERDICT_AUTHORITY_KEY: z.string().default(''),
 	ARC_KEYS_FILE: z.string().default('../../.env.arc'),
 	ARC_CHAIN_ID: z.coerce.number().int().default(5042002),
@@ -61,6 +63,8 @@ export type Config = {
 	cre: { bin: string; dir: string; target: string; broadcast: boolean }
 	relay: { enabled: boolean; rpcUrl: string; controller?: Address; key?: Hex }
 	agentsFile: string
+	sepoliaRpcUrl?: string
+	sellerKeys: Record<string, Hex>
 	rubric?: { baseUrl: string; apiKey: string; model: string; trustMode: string }
 	rubricFallback?: { baseUrl: string; apiKey: string; model: string; trustMode: string; providerName: string }
 	deals?: { rpcUrl: string; chainId: number; kernel: Address; usdc: Address; controller: Address; sellerKey: Hex; verdictAuthority: Address }
@@ -74,6 +78,7 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
 	const evaluators = z.record(z.string().url()).parse(JSON.parse(e.EVALUATORS))
 	const configuredSellerDirs = z.record(z.string().min(1)).parse(JSON.parse(e.SELLER_DIRS))
 	const k = readEnvFile(e.ARC_KEYS_FILE)
+	const sellerKeys = z.record(z.string().refine(isKey, 'expected a 32-byte private key')).parse(JSON.parse(e.SELLER_KEYS ?? k.SELLER_KEYS ?? '{}')) as Record<string, Hex>
 	const sellerKey = e.SELLER_KEY || k.SELLER_KEY
 	const verdictAuthorityKey = e.VERDICT_AUTHORITY_KEY || k.VERDICT_AUTHORITY_KEY
 	const relayKey = e.RELAY_PRIVATE_KEY || sellerKey
@@ -95,6 +100,8 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
 			key: relayKey && isKey(relayKey) ? relayKey : undefined,
 		},
 		agentsFile: e.AGENTS_FILE,
+		sepoliaRpcUrl: e.SEPOLIA_RPC_URL,
+		sellerKeys,
 		rubric: routerKey ? { baseUrl: e.OG_BASE_URL.replace(/\/$/, ''), apiKey: routerKey, model: e.RUBRIC_MODEL, trustMode: e.OG_STANDARD_API_KEY ? '' : 'private' } : undefined,
 		rubricFallback: e.OPENROUTER_API_KEY ? { baseUrl: e.OPENROUTER_BASE_URL.replace(/\/$/, ''), apiKey: e.OPENROUTER_API_KEY, model: e.OPENROUTER_MODEL, trustMode: '', providerName: 'OpenRouter' } : undefined,
 		deals:

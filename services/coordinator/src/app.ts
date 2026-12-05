@@ -6,6 +6,7 @@ import type { BoardReport, Policy } from '../../../cre/src/protocol/types.ts'
 import type { Board } from './board.ts'
 import { type Catalog, defaultProfiles, pickSeller } from './catalog.ts'
 import { DealError, type makeWalletDeals, type PrepareRequest } from './deals.ts'
+import type { ResolvedSeller } from './ens.ts'
 import type { Events } from './events.ts'
 import type { makeRounds } from './rounds.ts'
 import { starterRubric } from './rubric.ts'
@@ -41,6 +42,7 @@ export type Extras = {
 	catalog?: Catalog
 	draft?: (task: string, profiles: Policy['profiles']) => Promise<{ policy: Policy; requestIds: string[]; draftSource?: string; draftWarning?: string }>
 	deals?: ReturnType<typeof makeWalletDeals>
+	resolveSeller?: (seller: Catalog['sellers'][number]) => Promise<ResolvedSeller>
 }
 
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type' }
@@ -51,8 +53,16 @@ const json = (body: unknown, status = 200) =>
 		headers: { 'content-type': 'application/json', ...CORS },
 	})
 
-export const makeApp = (board: Board, events: Events, rounds: ReturnType<typeof makeRounds>, x: Extras = {}) => ({
-	async fetch(req: Request): Promise<Response> {
+export const makeApp = (board: Board, events: Events, rounds: ReturnType<typeof makeRounds>, x: Extras = {}) => {
+	const activeCatalog = async (catalog: Catalog): Promise<Catalog> => {
+		const resolve = x.resolveSeller
+		if (!resolve) return catalog
+		const resolved = await Promise.allSettled(catalog.sellers.map(resolve))
+		const sellers = resolved.flatMap((result) => result.status === 'fulfilled' ? [result.value] : [])
+		if (!sellers.length) throw new DealError('no seller has a verified, available ENS profile', 503)
+		return { ...catalog, sellers, judges: catalog.judges.filter((judge) => judge.defaultSelected) }
+	}
+	const fetch = async (req: Request): Promise<Response> => {
 		const url = new URL(req.url)
 		const p = url.pathname
 		if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS })
@@ -62,15 +72,24 @@ export const makeApp = (board: Board, events: Events, rounds: ReturnType<typeof 
 			if (req.method === 'GET' && p === '/agents') {
 				if (!x.catalog) return json({ error: 'no agent catalog configured' }, 503)
 				const task = url.searchParams.get('task')
-				return json({ ...x.catalog, ...(task ? { pick: pickSeller(x.catalog, task) } : {}) })
+				const catalog = await activeCatalog(x.catalog)
+				return json({ ...catalog, ...(task ? { pick: pickSeller(catalog, task) } : {}) })
+			}
+			const historyMatch = p.match(/^\/agents\/([a-zA-Z0-9_-]+)\/history$/)
+			if (req.method === 'GET' && historyMatch) {
+				if (!x.catalog || !x.deals) return json({ error: 'seller history is unavailable' }, 503)
+				const seller = x.catalog.sellers.find((item) => item.id === historyMatch[1])
+				if (!seller) return json({ error: 'seller not found' }, 404)
+				return json(await x.deals.sellerHistory(seller))
 			}
 			if (req.method === 'POST' && p === '/rubric/draft') {
 				if (!x.draft || !x.catalog) return json({ error: 'rubric drafting needs OG_API_KEY or OPENROUTER_API_KEY' }, 503)
 				const { task, sellerId } = draftSchema.parse(body)
-				const profiles = defaultProfiles(x.catalog)
-				const selected = sellerId ? x.catalog.sellers.find((seller) => seller.id === sellerId) : undefined
+				const catalog = await activeCatalog(x.catalog)
+				const profiles = defaultProfiles(catalog)
+				const selected = sellerId ? catalog.sellers.find((seller) => seller.id === sellerId) : undefined
 				if (sellerId && !selected) throw new DealError(`Unknown agent: ${sellerId}`, 400)
-				const pick = selected ? { seller: selected, matched: [] } : pickSeller(x.catalog, task)
+				const pick = selected ? { seller: selected, matched: [] } : pickSeller(catalog, task)
 				const demoPolicy = <T extends { revisionLimit: number }>(policy: T): T => pick.seller?.id === 'failure-agent' ? { ...policy, revisionLimit: 0 } : policy
 				try {
 					const out = await x.draft(task, profiles)
@@ -92,10 +111,14 @@ export const makeApp = (board: Board, events: Events, rounds: ReturnType<typeof 
 				const r = prepareSchema.parse(body) as unknown as PrepareRequest
 				const selected = r.sellerId ? x.catalog.sellers.find((seller) => seller.id === r.sellerId) : undefined
 				if (r.sellerId && !selected) throw new DealError(`Unknown agent: ${r.sellerId}`, 400)
-				const seller = selected ?? pickSeller(x.catalog, r.task ?? r.policy.brief ?? '').seller
+				const seller = selected
+					? x.resolveSeller ? await x.resolveSeller(selected).catch(() => {
+							throw new DealError('selected seller does not have a verified, available ENS profile', 503)
+						}) : selected
+					: pickSeller(await activeCatalog(x.catalog), r.task ?? r.policy.brief ?? '').seller
 				if (!seller) throw new DealError('Choose an agent before preparing the deal.', 422)
 				if (seller.id === 'failure-agent' && r.policy.revisionLimit !== 0) throw new DealError('The Failure Agent safety demo requires 0 allowed revisions so any failed attempt becomes an immediate refund.', 400)
-				return json(x.deals.prepare(r, seller))
+				return json(x.deals.prepare(x.resolveSeller ? { ...r, evaluatorIds: undefined } : r, seller))
 			}
 			const createdM = p.match(/^\/deals\/([0-9a-f-]{8})\/created$/)
 			if (req.method === 'POST' && createdM) {
@@ -201,7 +224,7 @@ export const makeApp = (board: Board, events: Events, rounds: ReturnType<typeof 
 				return json(events.since(url.searchParams.get('jobId') ?? '', Number(url.searchParams.get('after') ?? 0)))
 			}
 			if (req.method === 'GET' && p === '/') {
-				return json({ ok: true, routes: ['GET /agents', 'POST /rubric/draft', 'POST /deals/prepare', 'POST /deals/:prepId/created', 'POST /deals/:jobId/register-call', 'POST /deals/:jobId/registered', 'POST /deals/:jobId/retry-worker', 'GET /deals/:jobId/timeout', 'POST /deals/:jobId/refund-fees-call', 'GET /deals', 'GET /deals/:jobId', 'GET /bundle', 'POST /jobs', 'POST /reports', 'GET /pages/:job/:round', 'POST /rounds', 'POST /rounds/final', 'GET /events?jobId='] })
+				return json({ ok: true, routes: ['GET /agents', 'GET /agents/:sellerId/history', 'POST /rubric/draft', 'POST /deals/prepare', 'POST /deals/:prepId/created', 'POST /deals/:jobId/register-call', 'POST /deals/:jobId/registered', 'POST /deals/:jobId/retry-worker', 'GET /deals/:jobId/timeout', 'POST /deals/:jobId/refund-fees-call', 'GET /deals', 'GET /deals/:jobId', 'GET /bundle', 'POST /jobs', 'POST /reports', 'GET /pages/:job/:round', 'POST /rounds', 'POST /rounds/final', 'GET /events?jobId='] })
 			}
 			return json({ error: 'not found' }, 404)
 		} catch (e) {
@@ -209,5 +232,6 @@ export const makeApp = (board: Board, events: Events, rounds: ReturnType<typeof 
 			if (e instanceof DealError) return json({ error: e.message, ...(e.problems ? { problems: e.problems } : {}) }, e.status)
 			return json({ error: e instanceof Error ? e.message : String(e) }, 500)
 		}
-	},
-})
+	}
+	return { fetch }
+}

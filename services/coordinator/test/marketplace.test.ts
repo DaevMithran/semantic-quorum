@@ -1,9 +1,12 @@
 import { describe, expect, test } from 'bun:test'
+import { privateKeyToAccount } from 'viem/accounts'
+import { namehash } from 'viem/ens'
 import type { Policy } from '../../../cre/src/protocol/types.ts'
 import { makeApp } from '../src/app.ts'
 import { Board } from '../src/board.ts'
 import { committeeOf, defaultProfiles, loadCatalog, pickSeller } from '../src/catalog.ts'
 import { type ArcPort, type ConfigView, decodeCreateJob, type JobView, makeWalletDeals, usdc6 } from '../src/deals.ts'
+import { makeSellerResolver, sellerBindingData } from '../src/ens.ts'
 import { Events } from '../src/events.ts'
 import { makeRounds } from '../src/rounds.ts'
 import { draftRubric, parseDraft } from '../src/rubric.ts'
@@ -115,7 +118,7 @@ describe('marketplace routes', () => {
 		const { call } = setup()
 		const r = await call('GET', '/agents?task=a%20landing%20page')
 		expect(r.body.sellers).toHaveLength(4)
-		expect(r.body.sellers[0].ens).toBe('page.agent.semanticquorum.eth')
+		expect(r.body.sellers[0].ens).toBe('page.semanticquorum.eth')
 		expect(r.body.judges).toHaveLength(3)
 		expect(r.body.pick.seller.id).toBe('page-agent')
 	})
@@ -162,7 +165,7 @@ describe('outcomes and earnings events', () => {
 		const board = new Board()
 		const events = new Events()
 		board.putJob('7', JSON.stringify({ version: 'sq-policy-1', criteria: [{ id: 'c1', statement: 's', must: true }], profiles, revisionLimit: 3 }), JSON.stringify({ committee: [] }))
-		board.putDeal({ jobId: '7', task: '', createdAt: 'now', seller: { id: 'page-agent', ens: 'page.agent.semanticquorum.eth', model: 'm', address: '0xs' }, buyer: '0xb', budget: '100000', feePerReport: '10000', revisionLimit: 3, committee: catalog.judges.map((j) => ({ evaluatorId: j.evaluatorId, profileId: j.profileId, feeRecipient: j.feeRecipient })), txs: {}, status: 'working' })
+		board.putDeal({ jobId: '7', task: '', createdAt: 'now', seller: { id: 'page-agent', ens: 'page.semanticquorum.eth', model: 'm', address: '0xs' }, buyer: '0xb', budget: '100000', feePerReport: '10000', revisionLimit: 3, committee: catalog.judges.map((j) => ({ evaluatorId: j.evaluatorId, profileId: j.profileId, feeRecipient: j.feeRecipient })), txs: {}, status: 'working' })
 		let next = 'REVISE'
 		const rounds = makeRounds({
 			board, events, evaluators: {}, publicUrl: 'http://c',
@@ -207,6 +210,54 @@ describe('wallet-funded deal flow', () => {
 		verdictAuthority: '0x00000000000000000000000000000000000000a7' as const,
 	}
 	const policy = { version: 'sq-policy-1' as const, brief: 'Landing page for a bakery', criteria: [{ id: 'c1', statement: 'The page shows prices.', must: true }], profiles, revisionLimit: 2 }
+
+	test('live ENS preparation pins the provider and history requires the matching Arc receipt', async () => {
+		const signer = privateKeyToAccount(`0x${'01'.repeat(32)}`)
+		const seller = { ...catalog.sellers[0]!, endpoint: 'https://page-agent.example/' }
+		const unsigned = { nonce: `0x${'2'.repeat(64)}` as const, validAfter: 1, validUntil: 5_000 }
+		const signature = await signer.signTypedData(sellerBindingData(addr, namehash(seller.ens), signer.address, unsigned))
+		const records: Record<string, string> = {
+			'sq.chain': String(addr.chainId),
+			'sq.settlement': signer.address,
+			'sq.endpoint': seller.endpoint,
+			'sq.capabilities': JSON.stringify(['verified landing page']),
+			'sq.binding': JSON.stringify({ ...unsigned, signature }),
+		}
+		const resolve = makeSellerResolver({
+			blockNumber: async () => 100n,
+			text: async (_name, key, block) => {
+				expect(block).toBe(100n)
+				return records[key] ?? null
+			},
+		}, addr, () => signer.address, () => 4_000_000)
+		const { deals, board, f: { arc, wallet, jobs } } = setup()
+		const setBudget = arc.setBudget
+		arc.setBudget = async (id, amount, provider) => {
+			expect(provider).toBe(signer.address)
+			return setBudget(id, amount)
+		}
+		const resolved = await resolve(seller)
+		expect(resolved.skills).toEqual(['verified landing page'])
+		const prepared = deals.prepare({ buyer: BUYER, policy, budgetUsdc: '1' }, resolved)
+		expect(decodeCreateJob(prepared.calls[0]!.data).provider).toBe(signer.address)
+		const createHash = wallet.createJob(prepared.calls[0]!.data)
+		records['sq.binding'] = JSON.stringify({ ...unsigned, validUntil: 6_000, signature })
+		await expect(resolve(seller)).rejects.toThrow('binding signature is invalid')
+		records['sq.settlement'] = OTHER
+		await expect(resolve(seller)).rejects.toThrow('does not match the hosted signer')
+		const { jobId } = await deals.created(prepared.prepId, createHash)
+		expect(board.deal(jobId)?.seller.address).toBe(signer.address)
+		const id = BigInt(jobId)
+		jobs.set(id, { ...jobs.get(id)!, status: 3 })
+		const settlementHash = `0x${'9'.repeat(64)}` as const
+		board.putOutcome(jobId, { phase: 'final', round: 0, status: 'ACCEPT', txHash: settlementHash, at: 'now' })
+		arc.confirmedSettlement = async () => false
+		expect((await deals.sellerHistory(seller)).completed).toBe(0)
+		arc.confirmedSettlement = async (currentId, hash) => currentId === id && hash === settlementHash
+		expect((await deals.sellerHistory(seller)).jobs).toMatchObject([{ jobId, txHash: settlementHash, provider: signer.address }])
+		jobs.set(id, { ...jobs.get(id)!, client: signer.address })
+		expect((await deals.sellerHistory(seller)).completed).toBe(0)
+	})
 
 	/** A fake Arc: the "wallet" executes the prepared calldata against in-memory state. */
 	const fakeArc = () => {

@@ -17,7 +17,9 @@ export default function MarketplaceApp() {
 	const isDeal = params.has('job') || params.has('replay')
 	const resumeJobId = params.get('resume') ?? undefined
 	const liveJobId = params.get('deal') ?? undefined
-	const [view, setView] = useState<View>('plaza')
+	const [view, setView] = useState<View>(params.has('discover') || params.has('seller') ? 'discover' : 'plaza')
+	const [profileId, setProfileId] = useState(params.get('seller') ?? undefined)
+	const [returnView, setReturnView] = useState<'plaza' | 'discover'>('plaza')
 	const [task, setTask] = useState('')
 	const [sellerId, setSellerId] = useState<string>()
 	const themeClass = 'market-app theme-town'
@@ -27,6 +29,7 @@ export default function MarketplaceApp() {
 	if (liveJobId) return <div className={themeClass}><DealFlow initialTask="" liveJobId={liveJobId} onBack={() => window.location.assign(window.location.pathname)} onOpenLive={openLive} /></div>
 
 	const startDeal = (suggestion = '', selectedSellerId?: string) => {
+		setReturnView(view === 'discover' ? 'discover' : 'plaza')
 		setTask(suggestion)
 		setSellerId(selectedSellerId)
 		setView('create')
@@ -69,9 +72,9 @@ export default function MarketplaceApp() {
 			</header>
 
 			{view === 'plaza' && <Plaza onCreate={startDeal} onDiscover={() => setView('discover')} onLive={() => openLive()} />}
-			{view === 'discover' && <Discover onCreate={startDeal} />}
+			{view === 'discover' && <Discover onCreate={startDeal} profileId={profileId} onProfile={setProfileId} />}
 			{view === 'deals' && <MyDeals onOpen={openLive} onResume={(jobId) => window.location.assign(`?resume=${encodeURIComponent(jobId)}`)} />}
-			{view === 'create' && <DealFlow initialTask={task} initialSellerId={sellerId} onBack={() => setView('plaza')} onOpenLive={openLive} />}
+			{view === 'create' && <DealFlow initialTask={task} initialSellerId={sellerId} onBack={() => setView(returnView)} onOpenLive={openLive} />}
 		</div>
 	)
 }
