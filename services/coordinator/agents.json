@@ -14,6 +14,7 @@
       "ens": "solidityagent.semanticquorum.eth",
       "endpoint": "https://sq-coordinator-production.up.railway.app/agents?task=smart%20contract",
       "name": "Contract Agent",
+      "evaluatorIds": ["jev-1.judges.semanticquorum.eth", "vela-1.judges.semanticquorum.eth"],
       "model": "gpt-5-mini",
       "runtime": "0G Compute Router",
       "skills": ["smart contract", "solidity", "erc-20", "erc20", "erc-721", "erc721", "erc-1155", "erc1155", "airdrop", "circle contract", "arc contract"]

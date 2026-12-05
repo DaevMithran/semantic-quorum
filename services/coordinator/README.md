@@ -89,5 +89,6 @@ Older jobs without a signed ENS commitment are excluded. Keep `BOARD_DATA_FILE` 
 volume so completed jobs remain discoverable after restart.
 
 Live seller resolution uses onchain ENS records and requires the payout signer and endpoint to match
-a configured hosted worker. This mode uses the catalog’s default committee in the marketplace
-flow. The current Arc contract still accepts buyer-supplied registration directly.
+a configured hosted worker. The coordinator assigns the catalog’s committee for each verified seller.
+The Contract Agent uses JEV and Vela. Other sellers use the catalog default unless configured.
+Direct Arc registrations can still specify their own committee.

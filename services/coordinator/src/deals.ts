@@ -226,7 +226,9 @@ export const makeWalletDeals = (d: WalletDealDeps) => {
 	const prepare = (req: PrepareRequest, pick: Seller | ResolvedSeller) => {
 		const problems = checkPolicy(req.policy)
 		if (problems.length) throw new DealError('invalid rubric', 400, problems)
-		const committee = committeeOf(d.catalog, req.evaluatorIds)
+		const identity = 'identity' in pick ? pick.identity : undefined
+		const evaluatorIds = identity ? pick.evaluatorIds : req.evaluatorIds ?? pick.evaluatorIds
+		const committee = committeeOf(d.catalog, evaluatorIds)
 		for (const m of committee) if (!req.policy.profiles[m.profileId]) throw new DealError(`rubric has no thresholds for judge profile ${m.profileId}`)
 		const budget = usdc6(req.budgetUsdc)
 		const fee = usdc6(req.feeUsdc ?? '0.01')
@@ -235,7 +237,6 @@ export const makeWalletDeals = (d: WalletDealDeps) => {
 		const snapshotText = JSON.stringify({ version: 'sq-snapshot-1', chainId: a.chainId, controller: a.controller, committee })
 		const expiredAt = BigInt(Math.floor(now() / 1000) + (req.hours ?? 24) * 3600)
 		const prepId = randomUUID().slice(0, 8)
-		const identity = 'identity' in pick ? pick.identity : undefined
 		const provider = identity?.address ?? a.seller
 		const description = [
 			(req.policy.brief ?? 'Semantic Quorum job').slice(0, 200),
@@ -264,7 +265,7 @@ export const makeWalletDeals = (d: WalletDealDeps) => {
 		return {
 			prepId,
 			chainId: a.chainId,
-			summary: { buyer: p.buyer, seller: provider, sellerEns: pick.ens, budget: p.budget, feePerReport: p.feePerReport, judgeFeeDeposit: p.deposit, policyHash: p.policyHash, snapshotHash: p.snapshotHash, signatures: 5 },
+			summary: { buyer: p.buyer, seller: provider, sellerEns: pick.ens, evaluatorIds: committee.map((member) => member.evaluatorId), budget: p.budget, feePerReport: p.feePerReport, judgeFeeDeposit: p.deposit, policyHash: p.policyHash, snapshotHash: p.snapshotHash, signatures: 5 },
 			calls: [call('Create the job on Arc', a.kernel, encodeFunctionData({ abi: KERNEL_ABI, functionName: 'createJob', args: [provider, a.controller, expiredAt, description, '0x0000000000000000000000000000000000000000'] }))],
 		}
 	}

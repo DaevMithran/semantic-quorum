@@ -60,7 +60,7 @@ export const makeApp = (board: Board, events: Events, rounds: ReturnType<typeof 
 		const resolved = await Promise.allSettled(catalog.sellers.map(resolve))
 		const sellers = resolved.flatMap((result) => result.status === 'fulfilled' ? [result.value] : [])
 		if (!sellers.length) throw new DealError('no seller has a verified, available ENS profile', 503)
-		return { ...catalog, sellers, judges: catalog.judges.filter((judge) => judge.defaultSelected) }
+		return { ...catalog, sellers }
 	}
 	const fetch = async (req: Request): Promise<Response> => {
 		const url = new URL(req.url)
@@ -118,7 +118,7 @@ export const makeApp = (board: Board, events: Events, rounds: ReturnType<typeof 
 					: pickSeller(await activeCatalog(x.catalog), r.task ?? r.policy.brief ?? '').seller
 				if (!seller) throw new DealError('Choose an agent before preparing the deal.', 422)
 				if (seller.id === 'failure-agent' && r.policy.revisionLimit !== 0) throw new DealError('The Failure Agent safety demo requires 0 allowed revisions so any failed attempt becomes an immediate refund.', 400)
-				return json(x.deals.prepare(x.resolveSeller ? { ...r, evaluatorIds: undefined } : r, seller))
+				return json(x.deals.prepare(r, seller))
 			}
 			const createdM = p.match(/^\/deals\/([0-9a-f-]{8})\/created$/)
 			if (req.method === 'POST' && createdM) {

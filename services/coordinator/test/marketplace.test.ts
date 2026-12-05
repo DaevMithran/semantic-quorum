@@ -4,9 +4,9 @@ import { namehash } from 'viem/ens'
 import type { Policy } from '../../../cre/src/protocol/types.ts'
 import { makeApp } from '../src/app.ts'
 import { Board } from '../src/board.ts'
-import { committeeOf, defaultProfiles, loadCatalog, pickSeller } from '../src/catalog.ts'
+import { type Catalog, committeeOf, defaultProfiles, loadCatalog, pickSeller, type Seller } from '../src/catalog.ts'
 import { type ArcPort, type ConfigView, decodeCreateJob, type JobView, makeWalletDeals, usdc6 } from '../src/deals.ts'
-import { makeSellerResolver, sellerBindingData } from '../src/ens.ts'
+import { makeSellerResolver, type ResolvedSeller, sellerBindingData } from '../src/ens.ts'
 import { Events } from '../src/events.ts'
 import { makeRounds } from '../src/rounds.ts'
 import { draftRubric, parseDraft } from '../src/rubric.ts'
@@ -306,6 +306,38 @@ describe('wallet-funded deal flow', () => {
 		const deals = makeWalletDeals({ arc: f.arc, addr, catalog, board, events, runSeller: async (sellerId, id) => (started.push(`${sellerId}:${id}`), 0) })
 		return { board, events, f, deals, started }
 	}
+
+	test('an ENS Contract Agent hire commits JEV and Vela despite a buyer override', async () => {
+		const { board, events, deals } = setup()
+		const seller = catalog.sellers.find((entry) => entry.id === 'contract-agent')!
+		const resolveSeller = async (entry: Seller): Promise<ResolvedSeller> => {
+			if (entry.id !== seller.id || !entry.endpoint) throw new Error('profile unavailable')
+			return {
+				...entry,
+				endpoint: entry.endpoint,
+				identity: {
+					address: addr.seller,
+					namehash: namehash(seller.ens),
+					bindingHash: `0x${'1'.repeat(64)}`,
+					binding: { nonce: `0x${'2'.repeat(64)}`, validAfter: 1, validUntil: 2, signature: '0x' },
+					sepoliaBlock: '1',
+				},
+			}
+		}
+		const rounds = makeRounds({ board, events, cre: async () => ({ status: 'WAITING' }), evaluators: {}, publicUrl: 'http://c' })
+		const app = makeApp(board, events, rounds, { catalog, deals, resolveSeller })
+		const list = await (await app.fetch(new Request('http://c/agents'))).json() as Catalog
+		expect(list.judges.some((judge) => judge.provider === 'jev')).toBe(true)
+		const response = await app.fetch(new Request('http://c/deals/prepare', {
+			method: 'POST',
+			body: JSON.stringify({ sellerId: seller.id, buyer: BUYER, policy, budgetUsdc: '0.1', evaluatorIds: [catalog.judges[0]!.evaluatorId] }),
+		}))
+		expect(response.status).toBe(200)
+		const prepared = await response.json() as ReturnType<typeof deals.prepare>
+		expect(prepared.summary.evaluatorIds).toEqual(['jev-1.judges.semanticquorum.eth', 'vela-1.judges.semanticquorum.eth'])
+		const snapshot = JSON.parse(board.prep(prepared.prepId)!.snapshotText)
+		expect(snapshot.committee.map((judge: { profileId: string }) => judge.profileId)).toEqual(['jev-systemone-v1', '0g-vela-teeml-v1'])
+	})
 
 	test('prepare -> wallet createJob -> created (seller sets budget) -> fund -> register-call -> register -> seller starts', async () => {
 		const { board, events, f, deals, started } = setup()

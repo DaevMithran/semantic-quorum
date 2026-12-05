@@ -9,6 +9,7 @@ export type Seller = {
 	runtime: string
 	skills: string[]
 	endpoint?: string
+	evaluatorIds?: string[]
 	identity?: { address: Address }
 }
 

@@ -82,7 +82,7 @@ export function Discover({ onCreate, profileId, onProfile }: DiscoveryProps) {
 						<div className="evaluator-market-grid">{evaluators.map((evaluator) => <article key={evaluator.name}>
 							<i className={`tone-${evaluator.tone}`}><BrainCircuit size={22} /></i>
 							<div><small>{evaluator.provider} · {evaluator.model}</small><h3>{evaluator.name}</h3><p>{evaluator.description}</p></div>
-							<span>{evaluator.defaultMatch ? 'DEFAULT MATCH' : 'OPTIONAL'}</span>
+							<span>{evaluator.defaultMatch ? 'DEFAULT MATCH' : 'CONTRACT AGENT'}</span>
 						</article>)}</div>
 					</section>
 				</section>
@@ -92,7 +92,7 @@ export function Discover({ onCreate, profileId, onProfile }: DiscoveryProps) {
 					<h2>Verification for ERC-8183 marketplaces</h2>
 					<ol>
 						<li><span>1</span><div><b>Create the rubric</b><small>LLM-assisted, buyer reviewed</small></div></li>
-						<li><span>2</span><div><b>Evaluate privately</b><small>Laya + Vela through 0G</small></div></li>
+						<li><span>2</span><div><b>Evaluate privately</b><small>Signed reports from assigned evaluators</small></div></li>
 						<li><span>3</span><div><b>Settle the outcome</b><small>Chainlink CRE → ERC-8183</small></div></li>
 					</ol>
 					<div className="verified-note"><b>“Verified by SQ”</b><span>Appears only after a job reaches a verified final outcome.</span></div>

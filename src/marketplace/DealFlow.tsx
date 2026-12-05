@@ -30,7 +30,7 @@ export function DealFlow({ initialTask, initialSellerId, resumeJobId, liveJobId,
 	const [sellerId, setSellerId] = useState(initialSellerId ?? '')
 	const [policy, setPolicy] = useState<Policy>()
 	const [catalog, setCatalog] = useState<Catalog>()
-	const [evaluatorIds, setEvaluatorIds] = useState<string[]>([])
+	const [chosenEvaluatorIds, setEvaluatorIds] = useState<string[]>()
 	const [budget, setBudget] = useState('0.5')
 	const [drafting, setDrafting] = useState(false)
 	const [funding, setFunding] = useState(false)
@@ -69,7 +69,6 @@ export function DealFlow({ initialTask, initialSellerId, resumeJobId, liveJobId,
 				const next = (await response.json()) as Catalog
 				if (stopped) return
 				setCatalog(next)
-				setEvaluatorIds((current) => current.length ? current : next.judges.filter((judge) => judge.defaultSelected ?? judge.provider !== 'jev').map((judge) => judge.evaluatorId))
 			})
 			.catch(() => {
 				if (!stopped) retry = setTimeout(load, 1_500)
@@ -81,17 +80,16 @@ export function DealFlow({ initialTask, initialSellerId, resumeJobId, liveJobId,
 		}
 	}, [catalog])
 
-	useEffect(() => {
-		if (!catalog || evaluatorIds.length) return
-		setEvaluatorIds(catalog.judges.filter((judge) => judge.defaultSelected ?? judge.provider !== 'jev').map((judge) => judge.evaluatorId))
-	}, [catalog, evaluatorIds.length])
-
 	const selectedSeller = catalog?.sellers.find((seller) => seller.id === sellerId)
 	const fixedCommittee = !!selectedSeller?.identity
+	const defaultEvaluators = catalog?.judges.filter((judge) => judge.defaultSelected ?? judge.provider !== 'jev').map((judge) => judge.evaluatorId)
+	const evaluatorIds = (fixedCommittee ? undefined : chosenEvaluatorIds) ?? selectedSeller?.evaluatorIds ?? defaultEvaluators ?? []
+	const reviewedJudges = evaluatorIds.flatMap((id) => (catalog?.judges ?? []).filter((judge) => judge.evaluatorId === id))
 	const criteria = policy?.criteria ?? []
 	const feeEstimate = useMemo(() => ((policy?.revisionLimit ?? 2) + 1) * evaluatorIds.length * 0.01, [policy?.revisionLimit, evaluatorIds.length])
 	const selectSeller = (id: string) => {
 		setSellerId(id)
+		setEvaluatorIds(undefined)
 		if (!taskCustomized) setTask(DEFAULT_AGENT_TASKS[id] ?? '')
 	}
 
@@ -156,9 +154,12 @@ export function DealFlow({ initialTask, initialSellerId, resumeJobId, liveJobId,
 			}
 			const finalPolicy = normalizedPolicy()
 			setFundStatus('Preparing the ERC-8183 job')
-			const prepared = await jsonPost<{ prepId: string; chainId: number; calls: Call[]; summary: { seller: Address } }>('/deals/prepare', { task: task.trim(), sellerId, evaluatorIds, policy: finalPolicy, budgetUsdc: budget, buyer: address })
+			const prepared = await jsonPost<{ prepId: string; chainId: number; calls: Call[]; summary: { seller: Address; evaluatorIds?: string[] } }>('/deals/prepare', { task: task.trim(), sellerId, evaluatorIds, policy: finalPolicy, budgetUsdc: budget, buyer: address })
 			if (selectedSeller?.identity && !isAddressEqual(selectedSeller.identity.address, prepared.summary.seller)) {
 				throw new Error('The seller’s ENS payout changed. Reopen their profile and review the new address before funding.')
+			}
+			if (prepared.summary.evaluatorIds && prepared.summary.evaluatorIds.join() !== evaluatorIds.join()) {
+				throw new Error('The evaluator committee changed. Reopen the job and review the new assignment before funding.')
 			}
 			const createHash = await sendCalls(prepared.calls)
 			const created = await jsonPost<{ jobId: string; calls: Call[] }>(`/deals/${prepared.prepId}/created`, { txHash: createHash })
@@ -229,8 +230,8 @@ export function DealFlow({ initialTask, initialSellerId, resumeJobId, liveJobId,
 					{step === 1 && <AgentStep sellers={catalog?.sellers ?? []} selected={sellerId} onSelect={selectSeller} />}
 					{step === 2 && <DescribeStep task={task} setTask={(value) => { setTask(value); setTaskCustomized(true) }} budget={budget} setBudget={setBudget} />}
 					{step === 3 && policy && <RubricStep policy={policy} notice={draftNotice} setPolicy={setPolicy} updateCriterion={updateCriterion} removeCriterion={removeCriterion} addCriterion={addCriterion} />}
-					{step === 4 && <EvaluatorsStep judges={catalog?.judges ?? []} selected={evaluatorIds} onChange={setEvaluatorIds} fixed={fixedCommittee} />}
-					{step === 5 && resumeJobId ? <ResumeStep jobId={resumeJobId} /> : step === 5 && policy && <ReviewStep task={task} policy={policy} budget={budget} feeEstimate={feeEstimate} seller={selectedSeller} judges={(catalog?.judges ?? []).filter((judge) => evaluatorIds.includes(judge.evaluatorId))} />}
+					{step === 4 && <EvaluatorsStep judges={fixedCommittee ? reviewedJudges : catalog?.judges ?? []} selected={evaluatorIds} onChange={setEvaluatorIds} fixed={fixedCommittee} />}
+					{step === 5 && resumeJobId ? <ResumeStep jobId={resumeJobId} /> : step === 5 && policy && <ReviewStep task={task} policy={policy} budget={budget} feeEstimate={feeEstimate} seller={selectedSeller} judges={reviewedJudges} />}
 					{step === 6 && jobId && <><LiveStep jobId={jobId} onOpen={() => onOpenLive(jobId)} /><DealProofs jobId={jobId} /></>}
 
 					{error && <p className="flow-error" role="alert">{error}</p>}
@@ -261,7 +262,7 @@ function EvaluatorsStep({ judges, selected, onChange, fixed }: { judges: Judge[]
 	const toggle = (id: string) => {
 		if (!fixed) onChange(selected.includes(id) ? selected.filter((item) => item !== id) : [...selected, id])
 	}
-	return <div className="step-content"><header className="match-heading"><span><Sparkles size={18} /></span><div><b>{fixed ? 'Assigned evaluator services' : 'Choose evaluator services'}</b><small>{fixed ? 'This marketplace flow uses its published evaluator pair.' : '0G decision models are matched by default. You can also choose a mixed committee.'}</small></div></header><div className="evaluator-list selectable">{judges.map((judge) => { const name = judge.name ?? (judge.provider === 'jev' ? 'JEV' : judge.model.toLowerCase().includes('vela') ? 'Vela' : 'Laya'); const active = selected.includes(judge.evaluatorId); return <article className={active ? 'selected' : ''} key={judge.evaluatorId} onClick={() => toggle(judge.evaluatorId)}><i className={judge.provider === 'jev' ? 'jev' : name === 'Laya' ? 'laya' : 'vela'}>{name[0]}</i><div><b>{name}</b><small>{judge.model} · {judge.provider === 'jev' ? 'Typesafe JEV' : '0G Private Computer'}</small><p>{judge.description ?? 'Criterion-level and overall semantic evaluation'}</p></div><button type="button" aria-pressed={active} disabled={fixed} onClick={(event) => { event.stopPropagation(); toggle(judge.evaluatorId) }}>{active ? <><Check size={13} /> {fixed ? 'Assigned' : 'Selected'}</> : 'Add'}</button></article> })}</div><p className="evaluator-note">{selected.length || 0} evaluator{selected.length === 1 ? '' : 's'} selected. Each included evaluator earns one report fee per verdict round; the frozen onchain committee controls payout.</p></div>
+	return <div className="step-content"><header className="match-heading"><span><Sparkles size={18} /></span><div><b>{fixed ? 'Assigned evaluator services' : 'Choose evaluator services'}</b><small>{fixed ? 'The marketplace assigns evaluators for the selected agent.' : 'Review the matched evaluators or choose a different committee.'}</small></div></header><div className="evaluator-list selectable">{judges.map((judge) => { const name = judge.name ?? (judge.provider === 'jev' ? 'JEV' : judge.model.toLowerCase().includes('vela') ? 'Vela' : 'Laya'); const active = selected.includes(judge.evaluatorId); return <article className={active ? 'selected' : ''} key={judge.evaluatorId} onClick={() => toggle(judge.evaluatorId)}><i className={judge.provider === 'jev' ? 'jev' : name === 'Laya' ? 'laya' : 'vela'}>{name[0]}</i><div><b>{name}</b><small>{judge.model} · {judge.provider === 'jev' ? 'Typesafe JEV' : '0G Private Computer'}</small><p>{judge.description ?? 'Criterion-level and overall semantic evaluation'}</p></div><button type="button" aria-pressed={active} disabled={fixed} onClick={(event) => { event.stopPropagation(); toggle(judge.evaluatorId) }}>{active ? <><Check size={13} /> {fixed ? 'Assigned' : 'Selected'}</> : 'Add'}</button></article> })}</div><p className="evaluator-note">{selected.length || 0} evaluator{selected.length === 1 ? '' : 's'} selected. Each included evaluator earns one report fee per verdict round; the frozen onchain committee controls payout.</p></div>
 }
 
 function ReviewStep({ task, policy, budget, feeEstimate, seller, judges }: { task: string; policy: Policy; budget: string; feeEstimate: number; seller?: Seller; judges: Judge[] }) {

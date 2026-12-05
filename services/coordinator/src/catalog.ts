@@ -1,6 +1,6 @@
 // Agent catalog: the sellers the coordinator can assign and the judges it draws the committee from.
 // The catalog contains both worker services and evaluator services. A deal freezes
-// only the evaluator committee selected by its buyer.
+// the evaluator committee assigned or selected at preparation.
 
 import { readFileSync } from 'node:fs'
 import type { Address } from 'viem'
@@ -9,7 +9,7 @@ import type { Policy, ProfileThresholds } from '../../../cre/src/protocol/types.
 
 const addr = z.string().regex(/^0x[0-9a-fA-F]{40}$/)
 const schema = z.object({
-	sellers: z.array(z.object({ id: z.string(), ens: z.string(), name: z.string(), model: z.string(), runtime: z.string(), endpoint: z.string().url().optional(), skills: z.array(z.string()) })).min(1),
+	sellers: z.array(z.object({ id: z.string(), ens: z.string(), name: z.string(), model: z.string(), runtime: z.string(), endpoint: z.string().url().optional(), evaluatorIds: z.array(z.string()).min(1).max(8).optional(), skills: z.array(z.string()) })).min(1),
 	judges: z.array(z.object({
 		evaluatorId: z.string(),
 		profileId: z.string(),
