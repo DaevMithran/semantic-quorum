@@ -13,6 +13,21 @@ export type Seller = {
 	identity?: { address: Address }
 }
 
+export type Judge = {
+	evaluatorId: string
+	profileId: string
+	model: string
+	provider?: '0g' | 'jev' | 'openrouter'
+	name?: string
+	description?: string
+	defaultSelected?: boolean
+}
+
+export type MarketplaceCatalog = { sellers: Seller[]; judges: Judge[] }
+
+export const evaluatorProviderLabel = (provider: Judge['provider']) =>
+	provider === 'openrouter' ? 'OpenRouter' : provider === 'jev' ? 'Typesafe JEV' : '0G Private Computer'
+
 export type SellerHistory = {
 	completed: number
 	jobs: { jobId: string; chainId: number; txHash: string }[]

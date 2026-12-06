@@ -23,7 +23,7 @@ const relay =
 		? makeRelay({ rpcUrl: cfg.relay.rpcUrl, controller: cfg.relay.controller, key: cfg.relay.key })
 		: undefined
 const rounds = makeRounds({ board, events, cre: makeCliRunner(cfg.cre), relay, evaluators: cfg.evaluators, publicUrl: cfg.publicUrl })
-const catalog = loadCatalog(cfg.agentsFile)
+const catalog = loadCatalog(cfg.agentsFile, cfg.openRouterEvaluators)
 const rubricCfg = cfg.rubric
 const fallbackCfg = cfg.rubricFallback
 const draft = rubricCfg || fallbackCfg ? async (task: string, profiles: Parameters<typeof draftRubric>[1]) => {

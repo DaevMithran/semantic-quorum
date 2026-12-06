@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import type { Address, Hex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { z } from 'zod'
+import { type OpenRouterEvaluators, openRouterEvaluatorUrls, openRouterEvaluatorsSchema } from './catalog.ts'
 
 const DEFAULT_SEPOLIA_RPC_URL = 'https://ethereum-sepolia-rpc.publicnode.com'
 const bool = z.enum(['true', 'false']).default('false').transform((v) => v === 'true')
@@ -13,6 +14,7 @@ const schema = z.object({
 	BOARD_SEED_FILE: z.string().optional(),
 	BOARD_DATA_FILE: z.string().default('./board-data.json'),
 	EVALUATORS: z.string().default('{}'),
+	OPENROUTER_EVALUATORS: z.string().default('{}'),
 	CRE_BIN: z.string().default('cre'),
 	CRE_DIR: z.string().default('../../cre'),
 	CRE_TARGET: z.string().default('local-settings'),
@@ -61,6 +63,7 @@ export type Config = {
 	seedFile?: string
 	dataFile: string
 	evaluators: Record<string, string> // ENS id -> base URL
+	openRouterEvaluators: OpenRouterEvaluators
 	cre: { bin: string; dir: string; target: string; broadcast: boolean }
 	relay: { enabled: boolean; rpcUrl: string; controller?: Address; key?: Hex }
 	agentsFile: string
@@ -76,7 +79,8 @@ export type Config = {
 export const loadConfig = (env: Record<string, string | undefined> = process.env): Config => {
 	const e = schema.parse(env)
 	const routerKey = e.OG_STANDARD_API_KEY || e.OG_API_KEY
-	const evaluators = z.record(z.string().url()).parse(JSON.parse(e.EVALUATORS))
+	const openRouterEvaluators = openRouterEvaluatorsSchema.parse(JSON.parse(e.OPENROUTER_EVALUATORS))
+	const evaluators = { ...z.record(z.string().url()).parse(JSON.parse(e.EVALUATORS)), ...openRouterEvaluatorUrls(openRouterEvaluators) }
 	const configuredSellerDirs = z.record(z.string().min(1)).parse(JSON.parse(e.SELLER_DIRS))
 	const k = readEnvFile(e.ARC_KEYS_FILE)
 	const sellerKeys = z.record(z.string().refine(isKey, 'expected a 32-byte private key')).parse(JSON.parse(e.SELLER_KEYS ?? k.SELLER_KEYS ?? '{}')) as Record<string, Hex>
@@ -94,6 +98,7 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
 		seedFile: e.BOARD_SEED_FILE || undefined,
 		dataFile: e.BOARD_DATA_FILE,
 		evaluators,
+		openRouterEvaluators,
 		cre: { bin: e.CRE_BIN, dir: e.CRE_DIR, target: e.CRE_TARGET, broadcast: e.CRE_BROADCAST },
 		relay: {
 			enabled: e.RELAY_ENABLED,

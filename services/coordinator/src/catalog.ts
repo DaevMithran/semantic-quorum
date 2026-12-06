@@ -14,7 +14,7 @@ const schema = z.object({
 		evaluatorId: z.string(),
 		profileId: z.string(),
 		model: z.string(),
-		provider: z.enum(['0g', 'jev']).default('0g'),
+		provider: z.enum(['0g', 'jev', 'openrouter']).default('0g'),
 		name: z.string().optional(),
 		description: z.string().optional(),
 		defaultSelected: z.boolean().default(false),
@@ -27,7 +27,50 @@ const schema = z.object({
 export type Catalog = z.infer<typeof schema>
 export type Seller = Catalog['sellers'][number]
 
-export const loadCatalog = (file: string): Catalog => schema.parse(JSON.parse(readFileSync(file, 'utf8')))
+export const openRouterEvaluatorsSchema = z.object({
+	lingdt: z.object({ url: z.string().url(), reportKey: addr }).optional(),
+	decider: z.object({ url: z.string().url(), reportKey: addr }).optional(),
+}).strict()
+
+export type OpenRouterEvaluators = z.infer<typeof openRouterEvaluatorsSchema>
+
+const openRouterProfiles = {
+	lingdt: { evaluatorId: 'lingdt-1.judges.semanticquorum.eth', profileId: 'openrouter-lingdt-v1', name: 'LingDT', model: 'antdigital/lingdt-decision-fast-1.0:free', description: 'Structured rubric scores for code and text.' },
+	decider: { evaluatorId: 'decider-1.judges.semanticquorum.eth', profileId: 'openrouter-decider-v1', name: 'Decider', model: 'perplexity/pplx-decider-v1.3:free', description: 'Yes/no rubric probabilities and an overall score.' },
+} as const
+
+export const openRouterEvaluatorUrls = (registrations: OpenRouterEvaluators): Record<string, string> =>
+	Object.fromEntries(Object.entries(registrations).map(([id, service]) => [
+		openRouterProfiles[id as keyof OpenRouterEvaluators].evaluatorId, service.url,
+	]))
+
+export const loadCatalog = (file: string, registrations: OpenRouterEvaluators = {}): Catalog => {
+	const catalog = schema.parse(JSON.parse(readFileSync(file, 'utf8')))
+	const added = Object.entries(openRouterProfiles).flatMap(([id, profile]) => {
+		const service = registrations[id as keyof OpenRouterEvaluators]
+		return service ? [{ ...profile, reportKey: service.reportKey, feeRecipient: service.reportKey, provider: 'openrouter' as const, defaultSelected: false }] : []
+	})
+	if (!added.length) return catalog
+
+	const keys = new Set(catalog.judges.map((judge) => judge.reportKey.toLowerCase()))
+	for (const judge of added) {
+		const key = judge.reportKey.toLowerCase()
+		if (/^0x0{40}$/.test(key) || keys.has(key)) throw new Error('OpenRouter evaluators need distinct, nonzero report signers')
+		keys.add(key)
+	}
+
+	const preferred = added.map((judge) => judge.evaluatorId)
+	const jev = catalog.judges.find((judge) => judge.provider === 'jev')
+	const fallback = catalog.judges.filter((judge) => judge.defaultSelected).map((judge) => judge.evaluatorId)
+	const defaults = [...preferred, ...(jev ? [jev.evaluatorId] : []), ...fallback].slice(0, 2)
+	const contract = [...(jev ? [jev.evaluatorId] : []), ...defaults.filter((id) => id !== jev?.evaluatorId)].slice(0, 2)
+
+	return {
+		...catalog,
+		sellers: catalog.sellers.map((seller) => seller.id === 'contract-agent' ? { ...seller, evaluatorIds: contract } : seller),
+		judges: [...catalog.judges, ...added].map((judge) => ({ ...judge, defaultSelected: defaults.includes(judge.evaluatorId) })),
+	}
+}
 
 export type SellerPick = { seller: Seller | null; matched: string[] }
 

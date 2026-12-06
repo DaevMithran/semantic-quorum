@@ -53,7 +53,7 @@ export type Snapshot = {
 export type EvaluationResult = {
 	profileId: string
 	modelVersion: string
-	provider?: string // '0g' in production; 'jev' or 'local' marks dev scores
+	provider?: string // inference provider, e.g. '0g', 'jev', or 'openrouter'
 	requestId: string // 0G request ID
 	receiptHash: Hex // hash of the raw 0G response/receipt
 	teeVerified?: boolean // 0G: router's TEE signature check for this inference

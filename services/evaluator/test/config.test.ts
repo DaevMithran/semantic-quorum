@@ -17,3 +17,12 @@ test('DECISIONS_PROVIDER switches endpoint, key, model and 0G-only TEE flags', (
 	expect(jev.extraHeaders).toEqual({})
 	expect(jev.extraBody).toEqual({})
 })
+
+test('OpenRouter uses the Decisions endpoint without 0G attestation flags', () => {
+	const env = { ...base, DECISIONS_PROVIDER: 'openrouter', OPENROUTER_API_KEY: 'test-router' }
+	const router = loadConfig(env)
+	expect([router.baseUrl, router.path, router.apiKey, router.modelId]).toEqual(['https://openrouter.ai', '/api/alpha/decisions', 'test-router', 'antdigital/lingdt-decision-fast-1.0:free'])
+	expect(router.extraHeaders).toEqual({})
+	expect(router.extraBody).toEqual({})
+	expect(() => loadConfig({ ...env, REQUIRE_TEE: 'true' })).toThrow('REQUIRE_TEE=false')
+})

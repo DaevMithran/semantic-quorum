@@ -8,11 +8,9 @@ import { lintCriterion, LIMITS } from '../town/lint'
 import { COORDINATOR } from '../town/sources'
 import type { Criterion, Policy } from '../town/types'
 import { DEFAULT_AGENT_TASKS } from './agentTasks'
-import type { Seller } from './sellerProfile'
+import { evaluatorProviderLabel, type Judge, type MarketplaceCatalog, type Seller } from './sellerProfile'
 
 type Call = { label: string; to: Address; data: Hex; value: string }
-type Judge = { evaluatorId: string; profileId: string; model: string; provider?: '0g' | 'jev'; name?: string; description?: string; defaultSelected?: boolean; reportKey?: string; feeRecipient?: string }
-type Catalog = { sellers: Seller[]; judges: Judge[] }
 
 const stepNames = ['Agent', 'Describe', 'Rubric', 'Evaluators', 'Review & fund', 'Live deal']
 
@@ -29,7 +27,7 @@ export function DealFlow({ initialTask, initialSellerId, resumeJobId, liveJobId,
 	const [taskCustomized, setTaskCustomized] = useState(false)
 	const [sellerId, setSellerId] = useState(initialSellerId ?? '')
 	const [policy, setPolicy] = useState<Policy>()
-	const [catalog, setCatalog] = useState<Catalog>()
+	const [catalog, setCatalog] = useState<MarketplaceCatalog>()
 	const [chosenEvaluatorIds, setEvaluatorIds] = useState<string[]>()
 	const [budget, setBudget] = useState('0.5')
 	const [drafting, setDrafting] = useState(false)
@@ -66,7 +64,7 @@ export function DealFlow({ initialTask, initialSellerId, resumeJobId, liveJobId,
 		const load = () => fetch(`${COORDINATOR}/agents`)
 			.then(async (response) => {
 				if (!response.ok) throw new Error('catalog unavailable')
-				const next = (await response.json()) as Catalog
+				const next = (await response.json()) as MarketplaceCatalog
 				if (stopped) return
 				setCatalog(next)
 			})
@@ -82,7 +80,7 @@ export function DealFlow({ initialTask, initialSellerId, resumeJobId, liveJobId,
 
 	const selectedSeller = catalog?.sellers.find((seller) => seller.id === sellerId)
 	const fixedCommittee = !!selectedSeller?.identity
-	const defaultEvaluators = catalog?.judges.filter((judge) => judge.defaultSelected ?? judge.provider !== 'jev').map((judge) => judge.evaluatorId)
+	const defaultEvaluators = catalog?.judges.filter((judge) => judge.defaultSelected ?? (!judge.provider || judge.provider === '0g')).map((judge) => judge.evaluatorId)
 	const evaluatorIds = (fixedCommittee ? undefined : chosenEvaluatorIds) ?? selectedSeller?.evaluatorIds ?? defaultEvaluators ?? []
 	const reviewedJudges = evaluatorIds.flatMap((id) => (catalog?.judges ?? []).filter((judge) => judge.evaluatorId === id))
 	const criteria = policy?.criteria ?? []
@@ -262,12 +260,12 @@ function EvaluatorsStep({ judges, selected, onChange, fixed }: { judges: Judge[]
 	const toggle = (id: string) => {
 		if (!fixed) onChange(selected.includes(id) ? selected.filter((item) => item !== id) : [...selected, id])
 	}
-	return <div className="step-content"><header className="match-heading"><span><Sparkles size={18} /></span><div><b>{fixed ? 'Assigned evaluator services' : 'Choose evaluator services'}</b><small>{fixed ? 'The marketplace assigns evaluators for the selected agent.' : 'Review the matched evaluators or choose a different committee.'}</small></div></header><div className="evaluator-list selectable">{judges.map((judge) => { const name = judge.name ?? (judge.provider === 'jev' ? 'JEV' : judge.model.toLowerCase().includes('vela') ? 'Vela' : 'Laya'); const active = selected.includes(judge.evaluatorId); return <article className={active ? 'selected' : ''} key={judge.evaluatorId} onClick={() => toggle(judge.evaluatorId)}><i className={judge.provider === 'jev' ? 'jev' : name === 'Laya' ? 'laya' : 'vela'}>{name[0]}</i><div><b>{name}</b><small>{judge.model} · {judge.provider === 'jev' ? 'Typesafe JEV' : '0G Private Computer'}</small><p>{judge.description ?? 'Criterion-level and overall semantic evaluation'}</p></div><button type="button" aria-pressed={active} disabled={fixed} onClick={(event) => { event.stopPropagation(); toggle(judge.evaluatorId) }}>{active ? <><Check size={13} /> {fixed ? 'Assigned' : 'Selected'}</> : 'Add'}</button></article> })}</div><p className="evaluator-note">{selected.length || 0} evaluator{selected.length === 1 ? '' : 's'} selected. Each included evaluator earns one report fee per verdict round; the frozen onchain committee controls payout.</p></div>
+	return <div className="step-content"><header className="match-heading"><span><Sparkles size={18} /></span><div><b>{fixed ? 'Assigned evaluator services' : 'Choose evaluator services'}</b><small>{fixed ? 'The marketplace assigns evaluators for the selected agent.' : 'Review the matched evaluators or choose a different committee.'}</small></div></header><div className="evaluator-list selectable">{judges.map((judge) => { const name = judge.name ?? (judge.provider === 'jev' ? 'JEV' : judge.model.toLowerCase().includes('vela') ? 'Vela' : 'Laya'); const active = selected.includes(judge.evaluatorId); return <article className={active ? 'selected' : ''} key={judge.evaluatorId} onClick={() => toggle(judge.evaluatorId)}><i className={judge.provider === 'jev' ? 'jev' : name === 'Laya' ? 'laya' : 'vela'}>{name[0]}</i><div><b>{name}</b><small>{judge.model} · {evaluatorProviderLabel(judge.provider)}</small><p>{judge.description ?? 'Criterion-level and overall semantic evaluation'}</p></div><button type="button" aria-pressed={active} disabled={fixed} onClick={(event) => { event.stopPropagation(); toggle(judge.evaluatorId) }}>{active ? <><Check size={13} /> {fixed ? 'Assigned' : 'Selected'}</> : 'Add'}</button></article> })}</div><p className="evaluator-note">{selected.length || 0} evaluator{selected.length === 1 ? '' : 's'} selected. Each included evaluator earns one report fee per verdict round; the frozen onchain committee controls payout.</p></div>
 }
 
 function ReviewStep({ task, policy, budget, feeEstimate, seller, judges }: { task: string; policy: Policy; budget: string; feeEstimate: number; seller?: Seller; judges: Judge[] }) {
 	const names = judges.map((judge) => judge.name ?? judge.model).join(' + ')
-	const runtimes = [...new Set(judges.map((judge) => judge.provider === 'jev' ? 'JEV' : '0G'))].join(' + ')
+	const runtimes = [...new Set(judges.map((judge) => evaluatorProviderLabel(judge.provider)))].join(' + ')
 	return <div className="step-content"><div className="review-grid"><div><small>AGENT</small><b>{seller?.name ?? 'Selected agent'}</b><span>{seller?.identity ? seller.ens : seller?.model ?? 'Marketplace service'}</span></div>{seller?.identity && <div className="review-payout"><small>VERIFIED ARC PAYOUT</small><code>{seller.identity.address}</code><span>Fixed when the job is created.</span></div>}<div><small>WORK</small><b>{policy.brief || task}</b><span>{policy.criteria.length} rubric criteria · {policy.revisionLimit} revisions</span></div><div><small>EVALUATORS</small><b>{names}</b><span>{runtimes} · {judges.length} paid report{judges.length === 1 ? '' : 's'} per round</span></div><div><small>ESCROW</small><b>{budget} USDC</b><span>Arc ERC-8183 · AgenticCommerce</span></div><div><small>FINALIZATION</small><b>Chainlink CRE</b><span>Deterministic signed quorum verdict</span></div></div><div className="review-total"><span><b>Buyer authorizes five transactions</b><small>Create, approve reward, fund, approve fees, register policy</small></span><strong>{budget} USDC <small>+ up to {feeEstimate.toFixed(2)} evaluator fees</small></strong></div></div>
 }
 
@@ -382,5 +380,5 @@ function LiveStep({ jobId, onOpen }: { jobId: string; onOpen: () => void }) {
 		}
 	}
 
-	return <div className={`step-content live-step ${failed || stalled ? 'failed' : settled ? 'settled' : ''}`}><div className="live-status"><span className="live-dot" /><div><small>LIVE DEAL #{jobId}</small><b>{title}</b>{live.detail && <em>{live.detail}</em>}</div><strong>{statusLabel}</strong></div>{live.revision && <div className="revision-callout"><span>REVISE · ROUND {live.revision.round + 1}</span><b>The escrow stays funded while the agent fixes only the failed rubric points.</b>{live.revision.failed.length > 0 && <ul>{live.revision.failed.map((item) => <li key={item}>{item}</li>)}</ul>}</div>}<div className="live-timeline"><div className="done"><i><Check size={13} /></i><b>Funded</b><small>Arc ERC-8183</small></div><span className="done" /><div className={failed || settled ? 'done' : 'active'}><i>{failed || settled ? <Check size={13} /> : 2}</i><b>{failed ? 'Agent failed' : stalled ? 'Agent stopped' : revising ? `Revising v${(live.revision?.round ?? 0) + 1}` : 'Agent working'}</b><small>0G Compute</small></div><span className={settled ? 'done' : ''} /><div className={failed || (!revising && live.revision) ? 'active' : settled ? 'done' : ''}><i>3</i><b>{failed ? 'Failure review' : 'Evaluating'}</b><small>{live.evaluators || 'Selected committee'}</small></div><span className={settled ? 'done' : ''} /><div className={settled ? 'done' : ''}><i>4</i><b>CRE verdict</b><small>Signed quorum</small></div><span className={settled ? 'done' : ''} /><div className={settled ? 'done' : ''}><i>{settled ? <Check size={13} /> : 5}</i><b>{live.status === 'rejected' ? 'Refunded' : 'Settled'}</b><small>{live.status === 'rejected' ? 'Buyer receives USDC' : 'USDC payout'}</small></div></div><div className="live-actions">{(failed || stalled) && <button className="market-secondary" type="button" disabled={retrying} onClick={retry}>{retrying ? 'Restarting…' : 'Retry agent'}</button>}<button className="market-primary" type="button" onClick={onOpen}>Open live deal <ArrowRight size={16} /></button></div></div>
+	return <div className={`step-content live-step ${failed || stalled ? 'failed' : settled ? 'settled' : ''}`}><div className="live-status"><span className="live-dot" /><div><small>LIVE DEAL #{jobId}</small><b>{title}</b>{live.detail && <em>{live.detail}</em>}</div><strong>{statusLabel}</strong></div>{live.revision && <div className="revision-callout"><span>REVISE · ROUND {live.revision.round + 1}</span><b>The escrow stays funded while the agent fixes only the failed rubric points.</b>{live.revision.failed.length > 0 && <ul>{live.revision.failed.map((item) => <li key={item}>{item}</li>)}</ul>}</div>}<div className="live-timeline"><div className="done"><i><Check size={13} /></i><b>Funded</b><small>Arc ERC-8183</small></div><span className="done" /><div className={failed || settled ? 'done' : 'active'}><i>{failed || settled ? <Check size={13} /> : 2}</i><b>{failed ? 'Agent failed' : stalled ? 'Agent stopped' : revising ? `Revising v${(live.revision?.round ?? 0) + 1}` : 'Agent working'}</b><small>Artifact generation</small></div><span className={settled ? 'done' : ''} /><div className={failed || (!revising && live.revision) ? 'active' : settled ? 'done' : ''}><i>3</i><b>{failed ? 'Failure review' : 'Evaluating'}</b><small>{live.evaluators || 'Selected committee'}</small></div><span className={settled ? 'done' : ''} /><div className={settled ? 'done' : ''}><i>4</i><b>CRE verdict</b><small>Signed quorum</small></div><span className={settled ? 'done' : ''} /><div className={settled ? 'done' : ''}><i>{settled ? <Check size={13} /> : 5}</i><b>{live.status === 'rejected' ? 'Refunded' : 'Settled'}</b><small>{live.status === 'rejected' ? 'Buyer receives USDC' : 'USDC payout'}</small></div></div><div className="live-actions">{(failed || stalled) && <button className="market-secondary" type="button" disabled={retrying} onClick={retry}>{retrying ? 'Restarting…' : 'Retry agent'}</button>}<button className="market-primary" type="button" onClick={onOpen}>Open live deal <ArrowRight size={16} /></button></div></div>
 }

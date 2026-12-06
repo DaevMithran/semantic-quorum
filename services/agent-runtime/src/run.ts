@@ -101,7 +101,7 @@ export const runWorker = async (
 			if (repairError) throw new Error(`agent returned an incomplete ${profile.artifactLabel} after repair: ${repairError}`)
 		}
 		const evidenceHash = evidenceHashOf(jobId, round, generation)
-		log(`round ${round}: ${profile.artifactLabel} ${generation.html.length} chars (0G ${generation.requestId}), evidence ${evidenceHash}`)
+		log(`round ${round}: ${profile.artifactLabel} ${generation.html.length} chars (${cfg.llm.providerName ?? '0G'} ${generation.model}; request ${generation.requestId}), evidence ${evidenceHash}`)
 		const result = await post('/rounds', { jobId, round, evidenceHash, html: generation.html })
 		log(`round ${round}: ${result.status}`)
 

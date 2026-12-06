@@ -250,14 +250,14 @@ export const judgeDetail = (s: TownState, i: number): Detail => {
 	const j = s.judges[i]
 	const m = s.committee[i]
 	const name = m?.evaluatorId ?? `judge ${i}`
-	if (!j?.result) return { title: name, body: <p className="muted">{j?.state === 'running' ? 'Judging inside 0G’s TEE…' : 'No report for this attempt yet.'}</p> }
+	if (!j?.result) return { title: name, body: <p className="muted">{j?.state === 'running' ? 'Evaluating the work…' : 'No report for this attempt yet.'}</p> }
 	const r = j.result
 	return {
 		title: name,
 		body: (
 			<div className="judge-detail">
 				<p>
-					Model <b>{r.modelVersion ?? '?'}</b> on 0G Private Computer. Request {short(j.requestId?.split(',')[0])}. {r.teeVerified !== false ? 'TEE signature verified by the 0G router.' : 'TEE not verified.'}
+					Model <b>{r.modelVersion ?? '?'}</b>{r.provider && ` via ${r.provider === 'openrouter' ? 'OpenRouter' : r.provider === '0g' ? '0G Private Computer' : r.provider === 'jev' ? 'Typesafe JEV' : r.provider}`}. Request {short(j.requestId?.split(',')[0])}. {r.teeVerified === true && 'TEE signature verified by the 0G router.'}
 				</p>
 				<ul>
 					{(s.policy?.criteria ?? []).map((c) => (

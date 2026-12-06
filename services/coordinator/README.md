@@ -90,5 +90,19 @@ volume so completed jobs remain discoverable after restart.
 
 Live seller resolution uses onchain ENS records and requires the payout signer and endpoint to match
 a configured hosted worker. The coordinator assigns the catalog’s committee for each verified seller.
-The Contract Agent uses JEV and Vela. Other sellers use the catalog default unless configured.
+Configure `OPENROUTER_EVALUATORS` to prefer the registered OpenRouter evaluators for new jobs.
+With both registered, the general marketplace assigns LingDT and Decider. The Contract Agent
+uses JEV and prefers LingDT, then Decider. Without registrations it retains JEV and Vela.
+Existing jobs keep the committee committed when they were registered.
+
+Example value for `OPENROUTER_EVALUATORS`:
+
+```json
+{"lingdt":{"url":"https://lingdt.example","reportKey":"0x0000000000000000000000000000000000000001"},"decider":{"url":"https://decider.example","reportKey":"0x0000000000000000000000000000000000000002"}}
+```
+
+Replace the example URLs and public addresses with the deployed evaluator URLs and their report
+signers' addresses. Each evaluator needs its own report signing key. Use the evaluator root
+endpoint to confirm its identity and public report key before adding it to the coordinator.
+
 Direct Arc registrations can still specify their own committee.

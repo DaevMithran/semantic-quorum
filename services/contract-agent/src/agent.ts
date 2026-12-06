@@ -1,6 +1,18 @@
 import type { Policy } from '../../../cre/src/protocol/types.ts'
 import { runWorker } from '../../agent-runtime/src/run.ts'
-import type { Config } from '../../seller/src/config.ts'
+import { type Config, loadConfig } from '../../seller/src/config.ts'
+
+export const loadContractAgentConfig = (env = process.env): Config => {
+	if (env.SELLER_MODEL !== 'openrouter/free') return loadConfig(env)
+	if (!env.OPENROUTER_API_KEY) throw new Error('OPENROUTER_API_KEY is required for openrouter/free')
+	const config = loadConfig({
+		...env,
+		SELLER_LLM_BASE_URL: env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api',
+		SELLER_LLM_API_KEY: env.OPENROUTER_API_KEY,
+		SELLER_TRUST_MODE: '',
+	})
+	return { ...config, llm: { ...config.llm, providerName: 'OpenRouter' } }
+}
 
 const visibleText = (html: string) => html
 	.replace(/<style[\s\S]*?<\/style>/gi, '')
@@ -25,7 +37,7 @@ export const contractProfile = {
 	name: 'Contract Agent',
 	artifactLabel: 'contract artifact',
 	validateArtifact: validateContractArtifact,
-	system: (_policy: Policy) => `You are Contract Agent, a narrow Solidity generator running through the 0G Router.
+	system: (_policy: Policy) => `You are Contract Agent, a narrow Solidity generator.
 Write the requested contract for Arc Testnet. Never deploy, sign, move funds, request a secret, or claim an audit.
 
 The deliverable MUST contain one complete Solidity source file from its pragma through the final closing brace. Do not substitute a template ID, checklist, deployment script, instructions, placeholder code, or prose. For ERC standards, use OpenZeppelin Contracts 4.9.6 imports and APIs consistently. Use Solidity syntax compatible with the Paris EVM; NEVER write a pragma evmVersion statement.

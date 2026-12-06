@@ -149,15 +149,16 @@ export const apply = (prev: TownState, e: TownEvent): TownState => {
 		case 'judge-1': {
 			const i = Number(e.step.slice(-1))
 			const judges = [...s.judges]
+			const is0gProfile = s.committee[i]?.profileId.startsWith('0g-') === true
 			if (e.status === 'running') judges[i] = { state: 'running' }
 			else if (e.status === 'done') {
 				const result = d.result as JudgeResult | undefined
 				judges[i] = { state: 'done', result, requestId: String(d.requestId ?? result?.requestId ?? '') }
-				const is0gTee = !s.committee[i]?.profileId.toLowerCase().startsWith('jev')
-				receipt(is0gTee ? '0G' : 'Coordinator', `${judgeName(s, i)} scored v${e.round + 1} · req ${short(String(d.requestId ?? '').split(',')[0])}`, undefined, is0gTee && (result?.teeVerified ?? true))
+				const is0g = result?.provider ? result.provider === '0g' : is0gProfile
+				receipt(is0g ? '0G' : 'Coordinator', `${judgeName(s, i)} scored v${e.round + 1} · req ${short(String(d.requestId ?? '').split(',')[0])}`, undefined, is0g && result?.teeVerified === true)
 			} else {
 				judges[i] = { state: 'failed' }
-				receipt('0G', `${judgeName(s, i)} failed: ${String(d.error ?? 'no report')}`)
+				receipt(is0gProfile ? '0G' : 'Coordinator', `${judgeName(s, i)} failed: ${String(d.error ?? 'no report')}`)
 			}
 			s.judges = judges
 			break

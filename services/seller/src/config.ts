@@ -19,7 +19,7 @@ const schema = z.object({
 })
 
 export type Config = {
-	llm: { baseUrl: string; apiKey: string; model: string; trustMode: string; maxTokens: number }
+	llm: { baseUrl: string; apiKey: string; model: string; trustMode: string; maxTokens: number; providerName?: string }
 	maxRounds: number
 	coordinatorUrl: string
 	submit: 'arc' | 'off'

@@ -18,6 +18,21 @@ Vela use the same shape. Set `DECISIONS_PROVIDER` in `.env`; each provider keeps
 
 `DECISIONS_BASE_URL`, `DECISIONS_PATH`, `DECISIONS_API_KEY` and `DECISIONS_MODEL_ID` still override the preset.
 
+### OpenRouter decisions
+
+Deploy one instance of this service per model. Set `DECISIONS_PROVIDER=openrouter`,
+`OPENROUTER_API_KEY`, `REQUIRE_TEE=false` and `TOKEN_BUDGET=16384`. Use the usual
+Arc chain, report board and controller settings. Set a different private
+`EVALUATOR_REPORT_KEY` on each instance.
+
+| Model | `EVALUATOR_ID` | `EVALUATOR_PROFILE` | `OPENROUTER_DECISIONS_MODEL` |
+| --- | --- | --- | --- |
+| LingDT | `lingdt-1.judges.semanticquorum.eth` | `openrouter-lingdt-v1` | `antdigital/lingdt-decision-fast-1.0:free` |
+| Decider | `decider-1.judges.semanticquorum.eth` | `openrouter-decider-v1` | `perplexity/pplx-decider-v1.3:free` |
+
+These evaluators send the rubric and artifact to the named model through OpenRouter.
+Their EIP-712 reports include the provider, model and response receipt hash.
+
 **TEE check (0G):** the router's `tee_verified` result is recorded in each signed report. `REQUIRE_TEE=true`
 makes the evaluator refuse to report unless it is `true`; turn it on once a real response has confirmed the field.
 

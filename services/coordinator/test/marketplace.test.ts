@@ -36,6 +36,18 @@ describe('catalog', () => {
 	test('default thresholds for every judge profile', () => {
 		expect(Object.keys(profiles).sort()).toEqual(['0g-laya-teeml-v1', '0g-vela-teeml-v1', 'jev-systemone-v1'])
 	})
+	test('prefers registered OpenRouter evaluators and keeps JEV for Solidity jobs', () => {
+		const file = `${import.meta.dir}/../agents.json`
+		const lingdt = { url: 'https://lingdt.example', reportKey: '0x0000000000000000000000000000000000000001' }
+		const decider = { url: 'https://decider.example', reportKey: '0x0000000000000000000000000000000000000002' }
+		const preferred = loadCatalog(file, { lingdt, decider })
+		expect(committeeOf(preferred).map((judge) => judge.profileId)).toEqual(['openrouter-lingdt-v1', 'openrouter-decider-v1'])
+		const seller = preferred.sellers.find((entry) => entry.id === 'contract-agent')!
+		expect(committeeOf(preferred, seller.evaluatorIds).map((judge) => judge.profileId)).toEqual(['jev-systemone-v1', 'openrouter-lingdt-v1'])
+		expect(Object.keys(defaultProfiles(preferred))).toContain('openrouter-decider-v1')
+		expect(() => loadCatalog(file, { lingdt, decider: { ...decider, reportKey: lingdt.reportKey } })).toThrow('distinct')
+	})
+
 	test('matches 0G by default and permits a one-member JEV committee', () => {
 		expect(committeeOf(catalog).map((judge) => judge.profileId)).toEqual(['0g-laya-teeml-v1', '0g-vela-teeml-v1'])
 		expect(committeeOf(catalog, ['jev-1.judges.semanticquorum.eth']).map((judge) => judge.profileId)).toEqual(['jev-systemone-v1'])

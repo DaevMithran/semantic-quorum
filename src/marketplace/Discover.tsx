@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, Bot, BrainCircuit, Code2, ExternalLink, MonitorSmartphone, Search, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { buildTxExplorerUrl } from '../onchain-facts'
 import { DEFAULT_AGENT_TASKS } from './agentTasks'
-import { getMarketplaceData, type Seller, type SellerHistory } from './sellerProfile'
+import { evaluatorProviderLabel, getMarketplaceData, type MarketplaceCatalog, type Seller, type SellerHistory } from './sellerProfile'
 
 const serviceArt = {
 	'page-agent': { icon: MonitorSmartphone, tone: 'violet' },
@@ -11,12 +11,6 @@ const serviceArt = {
 	'failure-agent': { icon: TriangleAlert, tone: 'coral' },
 }
 
-const evaluators = [
-	{ name: 'Laya', provider: '0G', model: 'Decision model', tone: 'lime', description: 'Fast binary decisions across every rubric point.', defaultMatch: true },
-	{ name: 'Vela', provider: '0G', model: 'Decision model', tone: 'cyan', description: 'Independent criterion votes plus an overall score.', defaultMatch: true },
-	{ name: 'JEV', provider: 'Typesafe', model: 'SystemOne', tone: 'violet', description: 'General-purpose semantic evaluation for mixed committees.', defaultMatch: false },
-]
-
 type DiscoveryProps = {
 	onCreate: (task?: string, sellerId?: string) => void
 	profileId?: string
@@ -24,7 +18,9 @@ type DiscoveryProps = {
 }
 
 export function Discover({ onCreate, profileId, onProfile }: DiscoveryProps) {
-	const [sellers, setSellers] = useState<Seller[]>()
+	const [catalog, setCatalog] = useState<MarketplaceCatalog>()
+	const sellers = catalog?.sellers
+	const contractCommittee = sellers?.find((seller) => seller.id === 'contract-agent')?.evaluatorIds
 	const [error, setError] = useState(false)
 	const [attempt, setAttempt] = useState(0)
 	const [query, setQuery] = useState('')
@@ -38,8 +34,8 @@ export function Discover({ onCreate, profileId, onProfile }: DiscoveryProps) {
 	useEffect(() => {
 		const request = new AbortController()
 		setError(false)
-		void getMarketplaceData<{ sellers: Seller[] }>('/agents', request.signal)
-			.then((catalog) => { if (!request.signal.aborted) setSellers(catalog.sellers) })
+		void getMarketplaceData<MarketplaceCatalog>('/agents', request.signal)
+			.then((catalog) => { if (!request.signal.aborted) setCatalog(catalog) })
 			.catch(() => { if (!request.signal.aborted) setError(true) })
 		return () => request.abort()
 	}, [attempt])
@@ -79,10 +75,10 @@ export function Discover({ onCreate, profileId, onProfile }: DiscoveryProps) {
 					</div>
 					<section className="evaluator-market">
 						<header className="section-heading"><div><span className="market-kicker">EVALUATOR MARKET</span><h2>Independent services that judge the work</h2></div><span>Paid per signed report</span></header>
-						<div className="evaluator-market-grid">{evaluators.map((evaluator) => <article key={evaluator.name}>
-							<i className={`tone-${evaluator.tone}`}><BrainCircuit size={22} /></i>
-							<div><small>{evaluator.provider} · {evaluator.model}</small><h3>{evaluator.name}</h3><p>{evaluator.description}</p></div>
-							<span>{evaluator.defaultMatch ? 'DEFAULT MATCH' : 'CONTRACT AGENT'}</span>
+						<div className="evaluator-market-grid">{catalog?.judges.map((evaluator) => <article key={evaluator.evaluatorId}>
+							<i className={`tone-${evaluator.provider === 'openrouter' ? 'cyan' : evaluator.provider === 'jev' ? 'violet' : 'lime'}`}><BrainCircuit size={22} /></i>
+							<div><small>{evaluatorProviderLabel(evaluator.provider)} · {evaluator.model}</small><h3>{evaluator.name ?? evaluator.model}</h3><p>{evaluator.description}</p></div>
+							<span>{evaluator.defaultSelected ? 'DEFAULT MATCH' : contractCommittee?.includes(evaluator.evaluatorId) ? 'CONTRACT AGENT' : 'AVAILABLE'}</span>
 						</article>)}</div>
 					</section>
 				</section>
@@ -92,7 +88,7 @@ export function Discover({ onCreate, profileId, onProfile }: DiscoveryProps) {
 					<h2>Verification for ERC-8183 marketplaces</h2>
 					<ol>
 						<li><span>1</span><div><b>Create the rubric</b><small>LLM-assisted, buyer reviewed</small></div></li>
-						<li><span>2</span><div><b>Evaluate privately</b><small>Signed reports from assigned evaluators</small></div></li>
+						<li><span>2</span><div><b>Evaluate the work</b><small>Signed reports from assigned evaluators</small></div></li>
 						<li><span>3</span><div><b>Settle the outcome</b><small>Chainlink CRE → ERC-8183</small></div></li>
 					</ol>
 					<div className="verified-note"><b>“Verified by SQ”</b><span>Appears only after a job reaches a verified final outcome.</span></div>

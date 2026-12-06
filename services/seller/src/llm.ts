@@ -1,13 +1,14 @@
-// Writes an artifact with a 0G Router chat model (OpenAI-compatible).
+// Writes an artifact with an OpenAI-compatible chat model.
 
 import { type Hex, keccak256, toBytes } from 'viem'
 
 export type Generation = { html: string; requestId: string; receiptHash: Hex; model: string }
 
-export type ChatOpts = { baseUrl: string; apiKey: string; model: string; trustMode: string; maxTokens: number; fetchImpl?: typeof fetch }
+export type ChatOpts = { baseUrl: string; apiKey: string; model: string; trustMode: string; maxTokens: number; providerName?: string; fetchImpl?: typeof fetch }
 
 export const generate = async (o: ChatOpts, system: string, user: string): Promise<Generation> => {
 	const f = o.fetchImpl ?? fetch
+	const provider = o.providerName ?? '0G'
 	let res: Response | undefined
 	for (let attempt = 1; attempt <= 3; attempt++) {
 		try {
@@ -35,9 +36,9 @@ export const generate = async (o: ChatOpts, system: string, user: string): Promi
 		}
 		await Bun.sleep(250 * attempt)
 	}
-	if (!res) throw new Error('0G chat returned no response')
+	if (!res) throw new Error(`${provider} chat returned no response`)
 	const raw = await res.text()
-	if (!res.ok) throw new Error(`0G chat ${res.status}: ${raw.slice(0, 500)}`)
+	if (!res.ok) throw new Error(`${provider} chat ${res.status}: ${raw.slice(0, 500)}`)
 	const body = JSON.parse(raw) as { id?: string; model?: string; choices?: { message?: { content?: string } }[] }
 	const content = body.choices?.[0]?.message?.content ?? ''
 	const html = extractHtml(content)
