@@ -59,6 +59,7 @@ const deals = dc
 			events,
 			onWorkerFailure: async (jobId) => {
 				const round = Math.max(-1, ...board.outcomes(jobId).filter((outcome) => outcome.phase === 'draft').map((outcome) => outcome.round)) + 1
+				if (board.page(jobId, round)) return { status: 'unavailable' }
 				const failure = { version: 'sq-worker-failure-1', jobId, round, reason: 'WORKER_EXECUTION_FAILED' }
 				const evidenceHash = keccak256(toBytes(JSON.stringify(failure)))
 				const html = '<!doctype html><html><body><h1>No deliverable produced</h1><p>The assigned worker failed after its retry limit. No requested work was delivered.</p><p>Failure code: WORKER_EXECUTION_FAILED</p></body></html>'

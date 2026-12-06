@@ -16,12 +16,13 @@ Vela use the same shape. Set `DECISIONS_PROVIDER` in `.env`; each provider keeps
 | `jev` (dev fallback) | `https://api.typesafe.ai/v1/systemone` | `JEV_API_KEY`, `JEV_MODEL` (`jev-1.14.0`) | Scores labelled `provider: "jev"` |
 | `local` | `http://127.0.0.1:8000/v1/systemone` | none | `laya-server` on your Mac |
 
-`DECISIONS_BASE_URL`, `DECISIONS_PATH`, `DECISIONS_API_KEY` and `DECISIONS_MODEL_ID` still override the preset.
+`DECISIONS_BASE_URL`, `DECISIONS_PATH` and `DECISIONS_MODEL_ID` override the preset. `DECISIONS_API_KEY` overrides the other providers' keys and acts as a fallback for OpenRouter.
 
 ### OpenRouter decisions
 
 Deploy one instance of this service per model. Set `DECISIONS_PROVIDER=openrouter`,
-`OPENROUTER_API_KEY`, `REQUIRE_TEE=false` and `TOKEN_BUDGET=16384`. Use the usual
+`OPENROUTER_API_KEY`, `REQUIRE_TEE=false` and `TOKEN_BUDGET=16384` on that evaluator service. The
+coordinator's key is scoped to its own service unless you configure a Railway variable reference. Use the usual
 Arc chain, report board and controller settings. Set a different private
 `EVALUATOR_REPORT_KEY` on each instance.
 

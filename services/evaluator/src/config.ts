@@ -59,7 +59,11 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
 		local: { baseUrl: 'http://127.0.0.1:8000', path: '/v1/systemone', apiKey: '', model: e.OG_MODEL },
 	}[e.DECISIONS_PROVIDER]
 	const modelId = e.DECISIONS_MODEL_ID || preset.model
-	const apiKey = e.DECISIONS_API_KEY || preset.apiKey
+	const overrideKey = e.DECISIONS_API_KEY?.trim() ?? ''
+	const providerKey = preset.apiKey.trim()
+	const apiKey = e.DECISIONS_PROVIDER === 'openrouter'
+		? providerKey || overrideKey
+		: overrideKey || providerKey
 	if (e.DECISIONS_PROVIDER === 'openrouter' && !apiKey) throw new Error('OPENROUTER_API_KEY is required for OpenRouter decisions')
 	if (e.DECISIONS_PROVIDER === 'openrouter' && e.REQUIRE_TEE === 'true') throw new Error('OpenRouter decisions require REQUIRE_TEE=false')
 	return {

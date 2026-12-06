@@ -1,0 +1,12 @@
+*
+!cre/
+!cre/**
+!services/
+!services/**
+**/.env
+**/.env.*
+**/node_modules
+**/node_modules/**
+**/board-data.json
+**/dist
+**/dist/**

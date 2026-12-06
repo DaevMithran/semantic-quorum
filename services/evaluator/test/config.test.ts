@@ -25,4 +25,7 @@ test('OpenRouter uses the Decisions endpoint without 0G attestation flags', () =
 	expect(router.extraHeaders).toEqual({})
 	expect(router.extraBody).toEqual({})
 	expect(() => loadConfig({ ...env, REQUIRE_TEE: 'true' })).toThrow('REQUIRE_TEE=false')
+	expect(loadConfig({ ...env, OPENROUTER_API_KEY: '  test-router  ', DECISIONS_API_KEY: 'stale' }).apiKey).toBe('test-router')
+	expect(loadConfig({ ...env, OPENROUTER_API_KEY: ' ', DECISIONS_API_KEY: 'legacy' }).apiKey).toBe('legacy')
+	expect(() => loadConfig({ ...env, OPENROUTER_API_KEY: ' ', DECISIONS_API_KEY: ' ' })).toThrow('OPENROUTER_API_KEY')
 })
