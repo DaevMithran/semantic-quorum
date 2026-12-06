@@ -39,10 +39,24 @@ assignment described above.
 Open the [live Contract Agent profile](https://daevmithran.github.io/semantic-quorum/?seller=contract-agent)
 to inspect its ENS capabilities, review its verified Arc payout address and start a hire.
 
-The public profile and unsigned hire preparation have been verified. The hosted committee is currently
-JEV + Vela. Activating LingDT and Decider requires their signed evaluator services to be registered.
-A new ENS-bound settlement receipt still needs an end-to-end run with the hosted CRE runner and both
-assigned evaluators operational.
+The [live UI Designer Agent profile](https://daevmithran.github.io/semantic-quorum/?seller=page-agent)
+shows the ENS identity used for [Arc Testnet job 193192](https://daevmithran.github.io/semantic-quorum/?job=193192).
+The agent delivered a dashboard prototype, and JEV and LingDT each produced a signed report for the
+same work attempt.
+
+### Local CRE verification and hosted status
+
+We ran the Chainlink CRE workflow locally with `cre login`, using the hosted report board and Arc
+Testnet. The workflow verified both reports and returned **REVISE** because the overall score fell
+below the required threshold. Broadcasting was disabled, so this run left the escrow funded. The
+live deal shows the work and the signed reports. The REVISE result came from the local run.
+
+The Railway coordinator includes the CRE CLI. Running it headlessly requires an organization with
+Chainlink CRE deploy access and a valid `CRE_API_KEY`. Local simulation works with browser-based CLI
+login while that access is pending. The relay submits a verdict after CRE signs it. A completed
+ENS-bound settlement for this v2 demo is still pending.
+[CRE workflow and local setup](cre/README.md) ·
+[Chainlink authentication and deploy access](https://docs.chain.link/cre/guides/cli/managing-auth)
 
 The video below shows the original settlement flow. The
 [recorded replay](https://daevmithran.github.io/semantic-quorum/?replay) is available separately from the
