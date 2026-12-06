@@ -1,11 +1,12 @@
 import { describe, expect, test } from 'bun:test'
-import { contractProfile, loadContractAgentConfig, validateContractArtifact } from '../src/agent.ts'
+import { loadConfig } from '../../seller/src/config.ts'
+import { contractProfile, validateContractArtifact } from '../src/agent.ts'
 
 describe('Contract Agent', () => {
 	test('uses only the OpenRouter key and clears the 0G trust header for free routing', () => {
 		const env = { SUBMIT: 'off', SELLER_MODEL: 'openrouter/free', SELLER_LLM_API_KEY: 'test-0g', SELLER_TRUST_MODE: 'private' }
-		expect(() => loadContractAgentConfig(env)).toThrow('OPENROUTER_API_KEY')
-		const config = loadContractAgentConfig({ ...env, OPENROUTER_API_KEY: 'test-openrouter' })
+		expect(() => loadConfig(env)).toThrow('OPENROUTER_API_KEY')
+		const config = loadConfig({ ...env, OPENROUTER_API_KEY: 'test-openrouter' })
 		expect(config.llm).toMatchObject({ baseUrl: 'https://openrouter.ai/api', model: 'openrouter/free', apiKey: 'test-openrouter', trustMode: '', providerName: 'OpenRouter' })
 	})
 

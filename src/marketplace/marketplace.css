@@ -692,10 +692,38 @@
 	font-size: 12px;
 }
 
-.seller-payout,
-.seller-payout dd { margin: 0; }
+.seller-identity {
+	display: grid;
+	gap: 5px;
+	min-width: 0;
+}
 
-.seller-payout code,
+.seller-identity-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--sq-muted);
+	font-size: 12px;
+	font-weight: 700;
+}
+
+.seller-profile-details {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+	gap: 12px;
+}
+
+.seller-profile-block {
+	display: grid;
+	align-content: start;
+	gap: 9px;
+	padding: 12px;
+	border: 1px solid var(--sq-line);
+	border-radius: 9px;
+	background: var(--sq-bg);
+}
+
+.seller-payout-address,
 .review-payout code { overflow-wrap: anywhere; }
 
 .seller-reputation {

@@ -1,18 +1,6 @@
 import type { Policy } from '../../../cre/src/protocol/types.ts'
 import { runWorker } from '../../agent-runtime/src/run.ts'
-import { type Config, loadConfig } from '../../seller/src/config.ts'
-
-export const loadContractAgentConfig = (env = process.env): Config => {
-	if (env.SELLER_MODEL !== 'openrouter/free') return loadConfig(env)
-	if (!env.OPENROUTER_API_KEY) throw new Error('OPENROUTER_API_KEY is required for openrouter/free')
-	const config = loadConfig({
-		...env,
-		SELLER_LLM_BASE_URL: env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api',
-		SELLER_LLM_API_KEY: env.OPENROUTER_API_KEY,
-		SELLER_TRUST_MODE: '',
-	})
-	return { ...config, llm: { ...config.llm, providerName: 'OpenRouter' } }
-}
+import type { Config } from '../../seller/src/config.ts'
 
 const visibleText = (html: string) => html
 	.replace(/<style[\s\S]*?<\/style>/gi, '')

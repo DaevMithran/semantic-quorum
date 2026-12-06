@@ -1,4 +1,4 @@
-// The seller agent: brief -> page (0G) -> round -> revise on deficiencies -> submit on PASS.
+// The UI seller: brief -> HTML prototype -> rubric evaluation -> submit on PASS.
 
 import { type Hex, keccak256, toBytes } from 'viem'
 import type { Scorecard } from '../../../cre/src/protocol/rules.ts'
@@ -10,8 +10,8 @@ export type Submitter = (jobId: string, evidenceHash: Hex) => Promise<Hex>
 type RoundResult = { status: string; cre?: { scorecard?: Scorecard; reason?: string } }
 
 const SYSTEM =
-	'You are a web developer. Reply with ONE complete, self-contained HTML document (inline CSS, no scripts, no external assets). ' +
-	'Keep it short: under 300 words of visible text. Put every requirement in visible text. No explanations outside the HTML.'
+	'You are a UI designer and web developer. Reply with one complete responsive HTML prototype with inline CSS, no scripts and no external assets. ' +
+	'Use semantic HTML, accessible labels for controls, and layouts that fit narrow screens. Implement the requirements in the prototype and keep visible copy under 300 words. Return only HTML.'
 
 const pct = (bps: number) => `${Math.round(bps / 100)}%`
 
@@ -60,7 +60,7 @@ export const runSeller = async (cfg: Config, jobId: string, deps: { fetchImpl?: 
 	for (let round = 0; round < rounds; round++) {
 		const g = await generate({ ...cfg.llm, fetchImpl: deps.fetchImpl }, SYSTEM, promptFor(policy, prev))
 		const evidenceHash = evidenceHashOf(jobId, round, g)
-		log(`round ${round}: wrote ${g.html.length} chars (0G ${g.requestId}), evidence ${evidenceHash}`)
+		log(`round ${round}: wrote ${g.html.length} chars (${cfg.llm.providerName ?? '0G'} ${g.requestId}), evidence ${evidenceHash}`)
 
 		const res = await post('/rounds', { jobId, round, evidenceHash, html: g.html })
 		log(`round ${round}: ${res.status}`)

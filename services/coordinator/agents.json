@@ -2,12 +2,12 @@
   "sellers": [
     {
       "id": "page-agent",
-      "ens": "page.semanticquorum.eth",
-      "endpoint": "https://sq-coordinator-production.up.railway.app/agents?task=landing%20page",
-      "name": "Page Agent",
-      "model": "qwen3.7-flash",
-      "runtime": "0G Compute Router (TEE-routed)",
-      "skills": ["web page", "landing page", "html", "website", "homepage", "menu", "flyer", "announcement"]
+      "ens": "designeragent.semanticquorum.eth",
+      "endpoint": "https://sq-coordinator-production.up.railway.app/agents?task=dashboard",
+      "name": "UI Designer Agent",
+      "model": "openrouter/free",
+      "runtime": "OpenRouter free model routing",
+      "skills": ["ui design", "dashboard", "onboarding screen", "settings page", "responsive prototype", "html", "css", "web page", "landing page", "website", "homepage", "menu", "flyer", "announcement"]
     },
     {
       "id": "contract-agent",

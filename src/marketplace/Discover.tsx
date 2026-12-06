@@ -122,20 +122,30 @@ function SellerProfile({ seller, onClose, onHire }: { seller: Seller; onClose: (
 	return (
 		<section className="seller-profile" ref={panel} tabIndex={-1} aria-label={`${seller.name} profile`}>
 			<header>
-				<div><h3>{seller.name}</h3>{recordsUrl && <p className="seller-name">{seller.ens}</p>}</div>
+				<div className="seller-identity">
+					{verified && <span className="seller-identity-badge"><ShieldCheck size={15} aria-hidden="true" /> ENSv2 profile on Sepolia</span>}
+					<h3>{seller.name}</h3>
+					{recordsUrl && <p className="seller-name">{seller.ens}</p>}
+				</div>
 				<button type="button" className="market-secondary" onClick={onClose}>Close profile</button>
 			</header>
-			<div className="seller-profile-section-heading">
-				<h4>{verified ? 'Capabilities from ENSv2' : 'Capabilities'}</h4>
-				{recordsUrl && <a href={recordsUrl} target="_blank" rel="noreferrer">View Sepolia records <ExternalLink size={13} aria-hidden="true" /></a>}
+			<div className="seller-profile-details">
+				<section className="seller-profile-block" aria-label="Capabilities">
+					<div className="seller-profile-section-heading">
+						<h4>{verified ? 'Capabilities from ENSv2' : 'Capabilities'}</h4>
+						{recordsUrl && <a href={recordsUrl} target="_blank" rel="noreferrer">View ENS records <ExternalLink size={13} aria-hidden="true" /></a>}
+					</div>
+					<ul className="seller-capabilities" aria-label={verified ? 'Capabilities from ENSv2' : 'Capabilities'}>
+						{seller.skills.map((skill, i) => <li key={`${skill}-${i}`}>{skill}</li>)}
+					</ul>
+				</section>
+				{seller.identity && <section className="seller-profile-block" aria-label="Verified Arc payout">
+					<h4>Verified Arc payout</h4>
+					<code className="seller-payout-address">{seller.identity.address}</code>
+					<p className="seller-status">The payout wallet signed this ENS identity. The Arc job pins that address when you hire.</p>
+				</section>}
 			</div>
-			<ul className="seller-capabilities" aria-label={verified ? 'Capabilities from ENSv2' : 'Capabilities'}>
-				{seller.skills.map((skill, i) => <li key={`${skill}-${i}`}>{skill}</li>)}
-			</ul>
 			{seller.identity ? (
-				<>
-					<dl className="seller-payout"><dt>Verified Arc payout address</dt><dd><code>{seller.identity.address}</code></dd></dl>
-					<p className="seller-status">The payout wallet signed a binding to this ENS name. Hiring fixes that address for the job.</p>
 					<section className="seller-reputation" aria-label="Seller reputation">
 						<h4>Seller reputation</h4>
 						{historyError && <p role="alert">Arc history is unavailable. <button className="market-secondary" type="button" onClick={() => setAttempt((count) => count + 1)}>Retry</button></p>}
@@ -157,7 +167,6 @@ function SellerProfile({ seller, onClose, onHire }: { seller: Seller; onClose: (
 							</>
 						)}
 					</section>
-				</>
 			) : <p>Hosted seller · ENS payout verification is pending.</p>}
 			<button type="button" className="market-primary" onClick={onHire}>Hire {seller.name} <ArrowRight size={16} /></button>
 		</section>

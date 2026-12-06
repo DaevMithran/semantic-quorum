@@ -28,6 +28,7 @@ const GOOD = '<think>plan</think>```json\n{"brief":"A playful landing page for a
 describe('catalog', () => {
 	test('picks focused workers and rejects unsupported work', () => {
 		expect(pickSeller(catalog, 'Build a landing page for my cafe').matched).toContain('landing page')
+		expect(pickSeller(catalog, 'Design a responsive dashboard').seller?.ens).toBe('designeragent.semanticquorum.eth')
 		expect(pickSeller(catalog, 'Create an ERC-721 smart contract on Arc').seller?.id).toBe('contract-agent')
 		expect(pickSeller(catalog, 'Build a streaming chatbot with 0G Compute').seller?.id).toBe('0g-agent')
 		expect(pickSeller(catalog, 'Run the refund demo with a stalled agent').seller?.id).toBe('failure-agent')
@@ -130,7 +131,7 @@ describe('marketplace routes', () => {
 		const { call } = setup()
 		const r = await call('GET', '/agents?task=a%20landing%20page')
 		expect(r.body.sellers).toHaveLength(4)
-		expect(r.body.sellers[0].ens).toBe('page.semanticquorum.eth')
+		expect(r.body.sellers[0].ens).toBe('designeragent.semanticquorum.eth')
 		expect(r.body.judges).toHaveLength(3)
 		expect(r.body.pick.seller.id).toBe('page-agent')
 	})
@@ -177,7 +178,7 @@ describe('outcomes and earnings events', () => {
 		const board = new Board()
 		const events = new Events()
 		board.putJob('7', JSON.stringify({ version: 'sq-policy-1', criteria: [{ id: 'c1', statement: 's', must: true }], profiles, revisionLimit: 3 }), JSON.stringify({ committee: [] }))
-		board.putDeal({ jobId: '7', task: '', createdAt: 'now', seller: { id: 'page-agent', ens: 'page.semanticquorum.eth', model: 'm', address: '0xs' }, buyer: '0xb', budget: '100000', feePerReport: '10000', revisionLimit: 3, committee: catalog.judges.map((j) => ({ evaluatorId: j.evaluatorId, profileId: j.profileId, feeRecipient: j.feeRecipient })), txs: {}, status: 'working' })
+		board.putDeal({ jobId: '7', task: '', createdAt: 'now', seller: { id: 'page-agent', ens: 'designeragent.semanticquorum.eth', model: 'm', address: '0xs' }, buyer: '0xb', budget: '100000', feePerReport: '10000', revisionLimit: 3, committee: catalog.judges.map((j) => ({ evaluatorId: j.evaluatorId, profileId: j.profileId, feeRecipient: j.feeRecipient })), txs: {}, status: 'working' })
 		let next = 'REVISE'
 		const rounds = makeRounds({
 			board, events, evaluators: {}, publicUrl: 'http://c',

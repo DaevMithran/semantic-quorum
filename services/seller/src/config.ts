@@ -2,9 +2,9 @@ import type { Address, Hex } from 'viem'
 import { z } from 'zod'
 
 const schema = z.object({
-	// 0G Private Computer (OpenAI-compatible chat)
+	// OpenAI-compatible chat. Marketplace model selection can enable the OpenRouter free route.
 	SELLER_LLM_BASE_URL: z.string().url().default('https://router-api.0g.ai'),
-	SELLER_LLM_API_KEY: z.string().min(1, 'SELLER_LLM_API_KEY (your 0G key) is required'),
+	SELLER_LLM_API_KEY: z.string().min(1, 'SELLER_LLM_API_KEY is required'),
 	SELLER_MODEL: z.string().default('0GM-1.0-35B-A3B'),
 	SELLER_TRUST_MODE: z.string().default('private'), // coordinator passes empty for standard Router models
 	SELLER_MAX_TOKENS: z.coerce.number().int().positive().default(6000),
@@ -27,7 +27,14 @@ export type Config = {
 }
 
 export const loadConfig = (env: Record<string, string | undefined> = process.env): Config => {
-	const e = schema.parse(env)
+	const openRouter = env.SELLER_MODEL === 'openrouter/free'
+	if (openRouter && !env.OPENROUTER_API_KEY) throw new Error('OPENROUTER_API_KEY is required for openrouter/free')
+	const e = schema.parse(openRouter ? {
+		...env,
+		SELLER_LLM_BASE_URL: env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api',
+		SELLER_LLM_API_KEY: env.OPENROUTER_API_KEY,
+		SELLER_TRUST_MODE: '',
+	} : env)
 	if (e.SUBMIT === 'arc' && !e.SELLER_KEY) throw new Error('SELLER_KEY is required when SUBMIT=arc')
 	return {
 		llm: {
@@ -36,6 +43,7 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
 			model: e.SELLER_MODEL,
 			trustMode: e.SELLER_TRUST_MODE,
 			maxTokens: e.SELLER_MAX_TOKENS,
+			...(openRouter ? { providerName: 'OpenRouter' } : {}),
 		},
 		maxRounds: e.SELLER_MAX_ROUNDS,
 		coordinatorUrl: e.COORDINATOR_URL.replace(/\/$/, ''),
