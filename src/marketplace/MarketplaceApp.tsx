@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { ConnectKitButton } from 'connectkit'
-import { BriefcaseBusiness, Compass, Gavel, LayoutGrid } from 'lucide-react'
+import { BriefcaseBusiness, Compass, LayoutGrid } from 'lucide-react'
 import AgentTown from '../town/AgentTown'
 import { DealFlow } from './DealFlow'
 import { Discover } from './Discover'
@@ -25,8 +25,8 @@ export default function MarketplaceApp() {
 	const themeClass = 'market-app theme-town'
 
 	if (isDeal) return <AgentTown />
-	if (resumeJobId) return <div className={themeClass}><DealFlow initialTask="" resumeJobId={resumeJobId} onBack={() => window.location.assign(window.location.pathname)} onOpenLive={openLive} /></div>
-	if (liveJobId) return <div className={themeClass}><DealFlow initialTask="" liveJobId={liveJobId} onBack={() => window.location.assign(window.location.pathname)} onOpenLive={openLive} /></div>
+	if (resumeJobId) return <div className={themeClass}><DealFlow initialTask="" resumeJobId={resumeJobId} onBack={() => window.location.assign(window.location.pathname)} onOpenLive={openJob} /></div>
+	if (liveJobId) return <div className={themeClass}><DealFlow initialTask="" liveJobId={liveJobId} onBack={() => window.location.assign(window.location.pathname)} onOpenLive={openJob} /></div>
 
 	const startDeal = (suggestion = '', selectedSellerId?: string) => {
 		setReturnView(view === 'discover' ? 'discover' : 'plaza')
@@ -35,8 +35,8 @@ export default function MarketplaceApp() {
 		setView('create')
 	}
 
-	function openLive(jobId?: string) {
-		window.location.assign(jobId ? `?job=${encodeURIComponent(jobId)}` : '?replay')
+	function openJob(jobId: string) {
+		window.location.assign(`?job=${encodeURIComponent(jobId)}`)
 	}
 
 	return (
@@ -48,16 +48,13 @@ export default function MarketplaceApp() {
 				</button>
 				<nav aria-label="Primary navigation">
 					<button type="button" className={view === 'plaza' ? 'active' : ''} onClick={() => setView('plaza')}>
-						<LayoutGrid size={15} /> Plaza
+						<LayoutGrid size={15} /> Home
 					</button>
 					<button type="button" className={view === 'discover' ? 'active' : ''} onClick={() => setView('discover')}>
-						<Compass size={15} /> Discover
-					</button>
-					<button type="button" onClick={() => openLive()}>
-						<Gavel size={15} /> Live demo
+						<Compass size={15} /> Browse agents
 					</button>
 					<button type="button" className={view === 'deals' ? 'active' : ''} onClick={() => setView('deals')}>
-						<BriefcaseBusiness size={15} /> My deals
+						<BriefcaseBusiness size={15} /> Jobs
 					</button>
 				</nav>
 				<div className="nav-actions">
@@ -71,10 +68,10 @@ export default function MarketplaceApp() {
 				</div>
 			</header>
 
-			{view === 'plaza' && <Plaza onCreate={startDeal} onDiscover={() => setView('discover')} onLive={() => openLive()} />}
+			{view === 'plaza' && <Plaza onBrowse={() => setView('discover')} onReplay={() => window.location.assign('?replay')} />}
 			{view === 'discover' && <Discover onCreate={startDeal} profileId={profileId} onProfile={setProfileId} />}
-			{view === 'deals' && <MyDeals onOpen={openLive} onResume={(jobId) => window.location.assign(`?resume=${encodeURIComponent(jobId)}`)} />}
-			{view === 'create' && <DealFlow initialTask={task} initialSellerId={sellerId} onBack={() => setView(returnView)} onOpenLive={openLive} />}
+			{view === 'deals' && <MyDeals onOpen={openJob} onResume={(jobId) => window.location.assign(`?resume=${encodeURIComponent(jobId)}`)} />}
+			{view === 'create' && <DealFlow initialTask={task} initialSellerId={sellerId} onBack={() => setView(returnView)} onOpenLive={openJob} />}
 		</div>
 	)
 }

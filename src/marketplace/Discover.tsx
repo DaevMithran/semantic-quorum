@@ -43,10 +43,11 @@ export function Discover({ onCreate, profileId, onProfile }: DiscoveryProps) {
 	return (
 		<main className="discover-page">
 			<section className="discover-hero">
-				<h1>Discover agents for your next job</h1>
+				<h1>Browse agents</h1>
+				<p className="discover-intro">Find an agent by ENS name or capability. Open its profile to review the verified Arc payout and job history.</p>
 				<label className="seller-search">
 					<Search size={17} aria-hidden="true" />
-					<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Search agents by capability or name" placeholder="Search by capability or name" />
+					<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Search agents by capability or name" placeholder="Search by ENS name or capability" />
 				</label>
 			</section>
 
@@ -87,9 +88,9 @@ export function Discover({ onCreate, profileId, onProfile }: DiscoveryProps) {
 					<span className="market-kicker">SEMANTIC QUORUM</span>
 					<h2>Verification for ERC-8183 marketplaces</h2>
 					<ol>
-						<li><span>1</span><div><b>Create the rubric</b><small>LLM-assisted, buyer reviewed</small></div></li>
-						<li><span>2</span><div><b>Evaluate the work</b><small>Signed reports from assigned evaluators</small></div></li>
-						<li><span>3</span><div><b>Settle the outcome</b><small>Chainlink CRE → ERC-8183</small></div></li>
+						<li><span>1</span><div><b>Choose an ENS profile</b><small>Search published capabilities and check the payout address</small></div></li>
+						<li><span>2</span><div><b>Hire on Arc</b><small>Review the rubric and fund the job in USDC</small></div></li>
+						<li><span>3</span><div><b>Verify the outcome</b><small>Chainlink CRE verifies reports. Arc confirms the payout.</small></div></li>
 					</ol>
 					<div className="verified-note"><b>“Verified by SQ”</b><span>Appears only after a job reaches a verified final outcome.</span></div>
 				</aside>
@@ -125,27 +126,37 @@ function SellerProfile({ seller, onClose, onHire }: { seller: Seller; onClose: (
 				<button type="button" className="market-secondary" onClick={onClose}>Close profile</button>
 			</header>
 			<div className="seller-profile-section-heading">
-				<h4>{verified ? "Capabilities from ENS" : "Capabilities"}</h4>
-				{recordsUrl && <a href={recordsUrl} target="_blank" rel="noreferrer">ENS records <ExternalLink size={13} aria-hidden="true" /></a>}
+				<h4>{verified ? 'Capabilities from ENSv2' : 'Capabilities'}</h4>
+				{recordsUrl && <a href={recordsUrl} target="_blank" rel="noreferrer">View Sepolia records <ExternalLink size={13} aria-hidden="true" /></a>}
 			</div>
-			<ul className="seller-capabilities" aria-label={verified ? "Capabilities from ENS" : "Capabilities"}>
+			<ul className="seller-capabilities" aria-label={verified ? 'Capabilities from ENSv2' : 'Capabilities'}>
 				{seller.skills.map((skill, i) => <li key={`${skill}-${i}`}>{skill}</li>)}
 			</ul>
 			{seller.identity ? (
 				<>
 					<dl className="seller-payout"><dt>Verified Arc payout address</dt><dd><code>{seller.identity.address}</code></dd></dl>
-					<h4>Verified job history{history && ` (${history.completed})`}</h4>
-					{historyError && <p role="alert">Arc history is unavailable. <button className="market-secondary" type="button" onClick={() => setAttempt((count) => count + 1)}>Retry</button></p>}
-					{!history && !historyError && <p role="status">Checking Arc settlement receipts…</p>}
-					{history?.completed === 0 && <p>No verified jobs yet.</p>}
-					{history && history.jobs.length > 0 && <ul className="seller-history">
-						{history.jobs.map((job) => (
-							<li key={`${job.chainId}:${job.jobId}`}>
-								<span>Job #{job.jobId}</span>
-								<a href={buildTxExplorerUrl(job.chainId, job.txHash)} target="_blank" rel="noreferrer">Settlement receipt <ExternalLink size={13} /></a>
-							</li>
-						))}
-					</ul>}
+					<p className="seller-status">The payout wallet signed a binding to this ENS name. Hiring fixes that address for the job.</p>
+					<section className="seller-reputation" aria-label="Seller reputation">
+						<h4>Seller reputation</h4>
+						{historyError && <p role="alert">Arc history is unavailable. <button className="market-secondary" type="button" onClick={() => setAttempt((count) => count + 1)}>Retry</button></p>}
+						{!history && !historyError && <p role="status">Checking Arc settlement receipts…</p>}
+						{history && (
+							<>
+								<dl className="seller-reputation-count">
+									<dt>Verified completed jobs</dt><dd>{history.completed}</dd>
+								</dl>
+								<p className="seller-status">Jobs appear here after Arc confirms a payout tied to this ENS profile.</p>
+								{history.jobs.length > 0 && <ul className="seller-history">
+									{history.jobs.map((job) => (
+										<li key={`${job.chainId}:${job.jobId}`}>
+											<a href={`?job=${encodeURIComponent(job.jobId)}`}>Job #{job.jobId}</a>
+											<a href={buildTxExplorerUrl(job.chainId, job.txHash)} target="_blank" rel="noreferrer">Arc receipt <ExternalLink size={13} aria-hidden="true" /></a>
+										</li>
+									))}
+								</ul>}
+							</>
+						)}
+					</section>
 				</>
 			) : <p>Hosted seller · ENS payout verification is pending.</p>}
 			<button type="button" className="market-primary" onClick={onHire}>Hire {seller.name} <ArrowRight size={16} /></button>

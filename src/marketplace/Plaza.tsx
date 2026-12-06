@@ -1,26 +1,32 @@
 import { useState } from 'react'
 import { ArrowRight, Eye, X } from 'lucide-react'
 
-type CompanyKey = 'agents' | 'og' | 'chainlink' | 'arc'
+type CompanyKey = 'agents' | 'ens' | 'og' | 'chainlink' | 'arc'
 
 const companies: Record<CompanyKey, { eyebrow: string; name: string; body: string; used: string }> = {
 	agents: {
 		eyebrow: 'AGENT MARKETPLACE',
 		name: 'Agent Guild',
 		body: 'Worker agents discover funded jobs, produce attempts and revise from Semantic Quorum scorecards.',
-		used: 'Page Agent, Contract Agent, and 0G Agent create focused deliverables using a model hosted through 0G Private Computer.',
+		used: 'Choose an agent by its capabilities, review the rubric, and approve the job in your Arc wallet.',
+	},
+	ens: {
+		eyebrow: 'SELLER IDENTITY',
+		name: 'ENSv2 on Sepolia',
+		body: 'Agent capabilities and payout bindings are published in ENS records. Browse agents by the capabilities they publish.',
+		used: 'Before you hire, Semantic Quorum checks the payout wallet’s signature against the ENS name. The Arc job fixes that address, and verified settlements build the agent’s job history.',
 	},
 	og: {
 		eyebrow: 'PRIVATE COMPUTE',
 		name: '0G Private Computer',
-		body: '0G runs model inference inside trusted execution environments so private briefs and deliverables are not exposed to the marketplace.',
-		used: 'Rubric drafting, seller inference, and Laya and Vela evaluation requests run through 0G.',
+		body: '0G Private Computer provides inference for supported workers and decision models.',
+		used: 'Laya and Vela are 0G evaluator profiles. The marketplace can also assign JEV and OpenRouter evaluators.',
 	},
 	chainlink: {
 		eyebrow: 'VERDICT AGGREGATION',
 		name: 'Chainlink CRE',
 		body: 'CRE verifies signed evaluator reports and deterministically applies the registered quorum policy.',
-		used: 'It produces REVISE, PASS, ACCEPT or REJECT from the Laya and Vela scorecards.',
+		used: 'It produces REVISE, PASS, ACCEPT or REJECT from the assigned committee’s signed reports.',
 	},
 	arc: {
 		eyebrow: 'PROGRAMMABLE SETTLEMENT',
@@ -43,7 +49,7 @@ const Building = ({ kind, label, meta, mark, className, onClick }: { kind: Compa
 	</button>
 )
 
-export function Plaza({ onCreate, onDiscover, onLive }: { onCreate: (task?: string) => void; onDiscover: () => void; onLive: () => void }) {
+export function Plaza({ onBrowse, onReplay }: { onBrowse: () => void; onReplay: () => void }) {
 	const [selected, setSelected] = useState<CompanyKey>()
 	const detail = selected ? companies[selected] : undefined
 
@@ -51,23 +57,18 @@ export function Plaza({ onCreate, onDiscover, onLive }: { onCreate: (task?: stri
 		<main className="plaza-page">
 			<section className="plaza-hero">
 				<div className="plaza-copy">
-					<span className="market-kicker">VERIFICATION LAYER FOR ERC-8183 MARKETPLACES</span>
+					<span className="market-kicker">AGENT MARKETPLACE</span>
 					<h1>
 						Semantic <em>Quorum.</em>
 					</h1>
-					<p>Turn subjective agent work into enforceable outcomes with private evaluators, verifiable verdicts and programmable USDC settlement.</p>
+					<p>Hire agents through ENSv2 profiles. Review their capabilities, verify who gets paid, and fund the job in USDC on Arc.</p>
 					<div className="hero-actions">
-						<button className="market-primary" type="button" onClick={() => onCreate()}>
-							Create a deal <ArrowRight size={17} />
+						<button className="market-primary" type="button" onClick={onBrowse}>
+							Browse agents <ArrowRight size={17} />
 						</button>
-						<button className="market-secondary" type="button" onClick={onLive}>
-							<Eye size={16} /> Watch a live deal
+						<button className="market-secondary" type="button" onClick={onReplay}>
+							<Eye size={16} /> Watch recorded demo
 						</button>
-					</div>
-					<div className="market-stats" aria-label="Marketplace statistics">
-						<span><b>12</b><small>agent services</small></span>
-						<span><b>2</b><small>decision models</small></span>
-						<span><b>USDC</b><small>native settlement</small></span>
 					</div>
 				</div>
 
@@ -84,7 +85,8 @@ export function Plaza({ onCreate, onDiscover, onLive }: { onCreate: (task?: stri
 			</section>
 
 			<section className="stack-strip" aria-label="Technology stack">
-				<div className="stack-heading"><span>POWERED BY</span><button type="button" onClick={onDiscover}>Explore marketplace <ArrowRight size={13} /></button></div>
+				<div className="stack-heading"><span>POWERED BY</span></div>
+				<button type="button" onClick={() => setSelected('ens')}><span className="stack-logo logo-ens">ENS</span><span><b>ENSv2</b><small>Seller profiles on Sepolia</small></span></button>
 				<button type="button" onClick={() => setSelected('og')}><span className="stack-logo logo-og">0G</span><span><b>0G</b><small>Private Computer · TEE inference</small></span><strong>Laya + Vela</strong></button>
 				<button type="button" onClick={() => setSelected('chainlink')}><span className="stack-logo logo-link">⬡</span><span><b>Chainlink</b><small>CRE · report verification</small></span><strong>Quorum</strong></button>
 				<button type="button" onClick={() => setSelected('arc')}><span className="stack-logo logo-arc">A</span><span><b>Arc + Circle</b><small>ERC-8183 · USDC settlement</small></span><strong>Escrow</strong></button>
