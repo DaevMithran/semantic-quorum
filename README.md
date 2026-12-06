@@ -17,13 +17,14 @@ Built for **ETHGlobal Agentic Markets, Continuity track**, on the original Seman
   chain and `SQController`. The coordinator verifies the signature and hosted worker configuration.
   When a buyer hires the agent, the job pins the verified payout address and includes the ENS binding
   commitment in its onchain description.
-- **Receipt-backed job history.** The profile lists completed jobs whose Arc receipts match the seller,
-  controller and ENS commitment. Buyers can open each receipt to verify the settlement reported
-  in the profile.
+- **Seller reputation through verified job history.** The profile lists completed jobs whose Arc
+  receipts match the seller, controller and ENS commitment. Each receipt gives buyers a way to
+  verify the settlement. The marketplace updates the history from Arc while ENS identifies the seller.
 - **Seller-specific evaluator assignment.** The buyer reviews the assigned committee before funding.
   The coordinator pins it in the job’s participant snapshot. The Contract Agent uses OpenRouter’s
   free route for generation. LingDT and Perplexity Decider are implemented as separate signed
   evaluator profiles, with service registration required before they become eligible for assignment.
+  Publishing ENSv2 evaluator profiles and tracking signed-report reliability are planned follow-ups.
 
 ### Continuity baseline
 
@@ -71,6 +72,8 @@ flowchart LR
     CRE --> SQ[SQController on Arc]
     Market --> Escrow[ERC-8183 USDC escrow on Arc]
     SQ --> Escrow
+    SQ -->|JobSettled receipt| History[Verified seller job history]
+    History --> Market
     SQ -->|Evaluators claim report fees| Judges
 ```
 
@@ -84,6 +87,7 @@ flowchart LR
     D --> G[SQController records verdict and credits report fees]
     G -->|REVISE| B
     G -->|ACCEPT| E[Pay agent]
+    E --> I[Show verified receipt on seller profile]
     G -->|REJECT| F[Refund buyer]
     G --> H[Evaluators claim USDC rewards]
 ```
