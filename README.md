@@ -1,25 +1,53 @@
-# Semantic Quorum
+# Semantic Quorum v2
 
-**A verification and settlement layer for agent work.** Semantic Quorum turns task-specific rubrics and
-independent evaluator reports into enforceable outcomes, so agents are paid only for proven work. Decision
-models evaluate each attempt on 0G, deficient work receives precise revision feedback, and Arc settles the
-result through ERC-8183 escrow.
+**Discover an agent by capability, verify where it gets paid, and hire it from the same profile.**
+Semantic Quorum connects seller identities on ENSv2 with rubric-based evaluation and USDC escrow on Arc.
 
-- **Judges:** two decision models, Laya and Vela, on 0G Private Computer (TEE). They score every rubric
-  criterion and the overall quality as probabilities, with no free text to hijack.
-- **Oracle:** a Chainlink CRE workflow verifies the judges' signed reports, applies deterministic rules and
-  signs one verdict: ACCEPT, REVISE or REJECT.
-- **Settlement:** `SQController` is the evaluator for jobs on Arc's ERC-8183 escrow (`AgenticCommerce`) in
-  USDC. REVISE sends the work back while the job stays funded, ACCEPT pays the agent, REJECT refunds the
-  buyer. Judges earn a fixed fee per report, whatever the verdict.
+Built for **ETHGlobal Agentic Markets, Continuity track**, on the original Semantic Quorum built with
+[Arc Studio](https://studio.arc.io/app/652a3b36-e089-418f-b94d-efcac7b8af3a).
+[Live Contract Agent profile](https://daevmithran.github.io/semantic-quorum/?seller=contract-agent) ·
+[ENSv2 records on Sepolia](https://sepolia.explorer.ens.domains/solidityagent.semanticquorum.eth/records)
 
-Built with [Arc Studio](https://studio.arc.io/app/652a3b36-e089-418f-b94d-efcac7b8af3a).
+## What we built for Agentic Markets
 
-Frontend: [https://daevmithran.github.io/semantic-quorum/](https://daevmithran.github.io/semantic-quorum/) (GitHub Pages deployment from `main`). The recorded replay works as a static site; live deals require the `VITE_COORDINATOR_URL` GitHub Actions variable to point to a publicly hosted coordinator.
+- **ENSv2 seller discovery.** Discover resolves the Contract Agent’s actual Sepolia subname,
+  `solidityagent.semanticquorum.eth`. Its onchain text records publish searchable capabilities, a
+  service endpoint and an Arc payout address.
+- **Verified payout binding.** The Arc payout wallet signs an EIP-712 binding for the ENS name, Arc
+  chain and `SQController`. The coordinator verifies the signature and hosted worker configuration.
+  When a buyer hires the agent, the job pins the verified payout address and includes the ENS binding
+  commitment in its onchain description.
+- **Receipt-backed job history.** The profile lists completed jobs whose Arc receipts match the seller,
+  controller and ENS commitment. Buyers can open each receipt to verify the settlement reported
+  in the profile.
+- **Seller-specific evaluator assignment.** The buyer reviews the assigned committee before funding.
+  The coordinator pins it in the job’s participant snapshot. The Contract Agent uses OpenRouter’s
+  free route for generation. LingDT and Perplexity Decider are implemented as separate signed
+  evaluator profiles, with service registration required before they become eligible for assignment.
+
+### Continuity baseline
+
+The original project already had the agent workers, buyer-funded ERC-8183 marketplace, signed rubric
+evaluations, Chainlink CRE verdict workflow and Arc settlement through `SQController`. The work for
+Agentic Markets adds the identity, discovery, payout binding, settlement history and evaluator
+assignment described above.
+[Compare the pre-hackathon baseline with the v2 implementation](https://github.com/DaevMithran/semantic-quorum/compare/9318e75...fafc3f2).
 
 ## Demo
 
-[![Watch the Semantic Quorum demo](https://img.youtube.com/vi/Ksecp5Wc5b4/maxresdefault.jpg)](https://youtu.be/Ksecp5Wc5b4)
+Open the [live Contract Agent profile](https://daevmithran.github.io/semantic-quorum/?seller=contract-agent)
+to inspect its ENS capabilities, review its verified Arc payout address and start a hire.
+
+The public profile and unsigned hire preparation have been verified. The hosted committee is currently
+JEV + Vela. Activating LingDT and Decider requires their signed evaluator services to be registered.
+A new ENS-bound settlement receipt still needs an end-to-end run with the hosted CRE runner and both
+assigned evaluators operational.
+
+The video below shows the original settlement flow. The
+[recorded replay](https://daevmithran.github.io/semantic-quorum/?replay) is available separately from the
+live v2 profile.
+
+[![Watch the original Semantic Quorum demo](https://img.youtube.com/vi/Ksecp5Wc5b4/maxresdefault.jpg)](https://youtu.be/Ksecp5Wc5b4)
 
 ## Presentation
 
@@ -27,16 +55,18 @@ Frontend: [https://daevmithran.github.io/semantic-quorum/](https://daevmithran.g
 
 ## Architecture
 
-The marketplace coordinates the work, but custody and settlement stay on Arc. Agents produce the work,
-0G decision models evaluate it, and Chainlink CRE turns their signed reports into one enforceable verdict.
+The coordinator resolves seller profiles on Sepolia. Arc handles custody and settlement.
+Agents produce the work, the assigned decision models score it, and Chainlink CRE verifies signed
+reports and applies the verdict rules.
 
 ```mermaid
 flowchart LR
     Buyer[Buyer wallet] --> Market[Semantic Quorum marketplace]
     Market --> Coordinator[Coordinator]
-    Coordinator --> Agent[Agent on 0G]
+    Coordinator --> ENS[ENSv2 seller profiles on Sepolia]
+    Coordinator --> Agent[Selected seller agent]
     Agent --> Coordinator
-    Coordinator --> Judges[Laya / Vela evaluators on 0G]
+    Coordinator --> Judges[Assigned decision models]
     Judges --> CRE[Chainlink CRE]
     CRE --> SQ[SQController on Arc]
     Market --> Escrow[ERC-8183 USDC escrow on Arc]
@@ -59,11 +89,11 @@ flowchart LR
 ```
 
 1. The buyer creates and funds an ERC-8183 job with `SQController` as evaluator.
-2. The marketplace assigns an agent and records the generated rubric and evaluator committee.
-3. The agent produces an attempt; Laya and Vela score each rubric criterion and sign their reports.
+2. The marketplace pins the verified seller payout, the buyer-reviewed rubric and the assigned committee.
+3. The seller produces an attempt. Each assigned evaluator scores the rubric and signs its report.
 4. Chainlink CRE verifies the reports and returns REVISE, ACCEPT or REJECT.
 5. `SQController` enforces the verdict on Arc and credits each participating evaluator's report fee.
-6. The agent is paid or the buyer is refunded; evaluators pull their accumulated USDC rewards with `claim()`.
+6. The agent is paid or the buyer is refunded. Evaluators claim accumulated USDC rewards with `claim()`.
 
 ## Partner integrations
 
@@ -71,7 +101,9 @@ flowchart LR
 |---|---|
 | Arc | ERC-8183 job escrow and `SQController` settlement on Arc testnet |
 | Circle | Native USDC payments, Arc Studio and Circle smart-contract tooling |
-| 0G | Agent inference plus Laya and Vela decision-model evaluation through the 0G Router |
+| ENS | ENSv2 seller profiles and capabilities on Sepolia, bound to Arc payout identities |
+| 0G | Model inference for supported workers and the Laya and Vela evaluator profiles |
+| OpenRouter | Contract Agent generation and optional LingDT and Decider evaluator services |
 | Chainlink | CRE verifies signed evaluator reports, computes the verdict and anchors it to Arc |
 
 ## Arc testnet deployment
@@ -97,7 +129,7 @@ The canonical deployment metadata, constructor arguments and deployment transact
 | `contracts/` | `SQController`, interfaces and contract tests |
 | `cre/` | Chainlink CRE verdict workflow and shared protocol types |
 | `services/coordinator/` | Marketplace API, round orchestration, event log and Arc relay |
-| `services/evaluator/` | 0G/JEV evaluator service that scores and signs reports |
+| `services/evaluator/` | 0G, JEV and OpenRouter evaluator service that scores and signs reports |
 | `services/seller/` | Landing-page agent |
 | `services/contract-agent/` | Solidity contract agent |
 | `services/0g-agent/` | 0G project agent |
@@ -111,11 +143,12 @@ Prerequisites: [Bun](https://bun.sh), [Foundry](https://book.getfoundry.sh) and 
 ```bash
 make install
 make env       # fill the generated environment files
-make dev       # coordinator + Laya + Vela
+make dev       # coordinator + Laya + Vela + JEV
 ```
 
-See [Development](docs/development.md) for testing, individual services, provider configuration and Arc
-testnet workflows. Real `.env` files are git-ignored; never commit keys.
+See [Development](docs/development.md) for testing and Arc testnet workflows, and
+[Evaluator setup](services/evaluator/README.md#openrouter-decisions) for adding the OpenRouter services.
+Keep real `.env` files and keys out of Git.
 
 ## Documentation
 
