@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import replayData from './replay-191223.json'
-import { apply, initialState, type TownState } from './state'
+import { apply, initialState, type AttemptConsensus, type TownState } from './state'
 import type { Committee, JudgeResult, Policy, TownEvent } from './types'
 
 export const COORDINATOR: string = (import.meta.env.VITE_COORDINATOR_URL as string | undefined) ?? 'http://127.0.0.1:8787'
@@ -122,7 +122,7 @@ type DealSnapshot = {
 	deal: { seller: { ens: string }; budget: string; feePerReport: string; status: string } | null
 	policy: Policy | null
 	snapshot: { committee: Committee } | null
-	rounds: { round: number; pageUrl?: string | null; reports: { evaluatorIndex: number; result: JudgeResult }[]; outcomes?: { phase: string; status: string; scorecard?: TownState['scorecard'] }[] }[]
+	rounds: { round: number; pageUrl?: string | null; reports: { evaluatorIndex: number; evidenceHash?: string; result: JudgeResult }[]; outcomes?: { phase: string; status: string; scorecard?: AttemptConsensus['scorecard']; txHash?: string }[] }[]
 }
 
 /** Follows a job on the coordinator: polls events and the deal snapshot (for scores). */
@@ -142,31 +142,48 @@ export const useLive = (jobId: string | undefined, speed: number, paused = false
 			const s = (await r.json()) as DealSnapshot
 			snap.current = s
 			const latest = [...s.rounds].sort((a, b) => b.round - a.round)[0]
-			const latestOutcome = latest?.outcomes?.find((outcome) => outcome.phase === 'final') ?? latest?.outcomes?.find((outcome) => outcome.phase === 'draft')
 			const pages = s.rounds.filter((item) => item.pageUrl).reduce((highest, item) => Math.max(highest, item.round + 1), 0)
 			const terminal = s.deal?.status === 'accepted' ? 'ACCEPT' : s.deal?.status === 'rejected' ? 'REJECT' : undefined
-			setState((st) => ({
-				...st,
-				policy: s.policy ?? st.policy,
-				committee: s.snapshot?.committee ?? st.committee,
-				seller: s.deal?.seller.ens ?? st.seller,
-				budget: s.deal?.budget ?? st.budget,
-				feePerReport: s.deal?.feePerReport ?? st.feePerReport,
-				round: latest?.round ?? st.round,
-				pages: Math.max(st.pages, pages),
-				judges: latest?.reports?.length ? (s.snapshot?.committee ?? []).map((member) => {
-					const report = latest.reports.find((item) => item.evaluatorIndex === member.index)
-					return report ? { state: 'done' as const, result: report.result, requestId: report.result.requestId } : { state: 'idle' as const }
-				}) : st.judges,
-				scorecard: latestOutcome?.scorecard ?? st.scorecard,
-				finished: terminal ?? st.finished,
-				belt: terminal === 'ACCEPT' ? 'completed' : terminal === 'REJECT' ? 'rejected' : st.belt,
-			}))
+			setState((st) => {
+				const attempts = { ...st.attempts }
+				for (const round of s.rounds) {
+					const previous = attempts[round.round]
+					const outcome = round.outcomes?.find((item) => item.phase === 'final') ?? round.outcomes?.find((item) => item.phase === 'draft')
+					const judges = [...(previous?.judges ?? [])]
+					for (const report of round.reports) {
+						if (previous?.evidenceHash && report.evidenceHash !== previous.evidenceHash) continue
+						if (judges[report.evaluatorIndex]?.state === 'failed') continue
+						judges[report.evaluatorIndex] = { state: 'done', result: report.result, requestId: report.result.requestId }
+					}
+					attempts[round.round] = {
+						...previous,
+						judges,
+						status: previous?.status === 'unavailable' ? previous.status : outcome?.status ?? previous?.status
+							?? (round.round === latest?.round && round.pageUrl && s.deal?.status === 'failed' ? 'unavailable' : undefined),
+						scorecard: outcome?.scorecard ?? previous?.scorecard,
+						txHash: outcome?.txHash ?? previous?.txHash,
+					}
+				}
+				return {
+					...st,
+					policy: s.policy ?? st.policy,
+					committee: s.snapshot?.committee ?? st.committee,
+					seller: s.deal?.seller.ens ?? st.seller,
+					budget: s.deal?.budget ?? st.budget,
+					feePerReport: s.deal?.feePerReport ?? st.feePerReport,
+					round: latest?.round ?? st.round,
+					pages: Math.max(st.pages, pages),
+					judges: latest ? attempts[latest.round]?.judges ?? st.judges : st.judges,
+					attempts,
+					finished: terminal ?? st.finished,
+					belt: terminal === 'ACCEPT' ? 'completed' : terminal === 'REJECT' ? 'rejected' : st.belt,
+				}
+			})
 		}
 		const enrich = (e: TownEvent): TownEvent => {
-			if (!/^judge-\d$/.test(e.step) || e.status !== 'done') return e
-			const rep = snap.current?.rounds.find((r) => r.round === e.round)?.reports.find((x) => x.evaluatorIndex === Number(e.step.slice(-1)))
-			return rep ? { ...e, data: { ...e.data, result: rep.result } } : e
+			if (!/^judge-\d+$/.test(e.step) || e.status !== 'done') return e
+			const rep = snap.current?.rounds.find((r) => r.round === e.round)?.reports.find((x) => x.evaluatorIndex === Number(e.step.slice('judge-'.length)))
+			return rep ? { ...e, data: { ...e.data, result: rep.result, evidenceHash: rep.evidenceHash } } : e
 		}
 		const tick = async () => {
 			try {
@@ -175,7 +192,7 @@ export const useLive = (jobId: string | undefined, speed: number, paused = false
 				const r = await fetch(`${COORDINATOR}/events?jobId=${jobId}&after=${after}`)
 				const evs = (await r.json()) as TownEvent[]
 				if (evs.length) {
-					if (evs.some((e) => e.step.startsWith('judge') || e.step === 'job-registered') || !snap.current) await loadSnapshot()
+					if (evs.some((e) => e.step.startsWith('judge') || e.step === 'job-registered' || e.step === 'cre' || e.step === 'verdict-onchain') || !snap.current) await loadSnapshot()
 					after = evs[evs.length - 1]?.seq ?? after
 					// Opening a persisted deal is a history view, not a replay. Hydrate all
 					// existing events immediately; only genuinely new events are animated.

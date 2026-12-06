@@ -9,6 +9,7 @@ import { useAccount, useSendTransaction, useSwitchChain } from 'wagmi'
 import { type Detail, DetailCard, judgeDetail, ReceiptTape, Scoreboard } from './Panels'
 import replayData from './replay-191223.json'
 import { COORDINATOR, useLive, useReplay } from './sources'
+import type { TownState } from './state'
 import { getTownLayout } from './companies'
 import { Viewport } from './Viewport'
 import { ErcInside, focusRect, World, type WorldClick } from './World'
@@ -47,13 +48,25 @@ const useArcHead = () => {
 
 const params = new URLSearchParams(window.location.search)
 
-function AttemptBrowser({ jobId, count, replayRounds }: { jobId?: string; count: number; replayRounds?: { html: string }[] }) {
-	const [round, setRound] = useState(Math.max(0, count - 1))
-	const previous = () => setRound((current) => Math.max(0, current - 1))
-	const next = () => setRound((current) => Math.min(count - 1, current + 1))
+function AttemptBrowser({ state, replayRounds }: { state: TownState; replayRounds?: { html: string }[] }) {
+	const count = state.pages
+	const [selectedRound, setRound] = useState(Math.max(0, count - 1))
+	const round = Math.min(selectedRound, count - 1)
 	const html = replayRounds?.[round]?.html
 
-	return <div className="attempt-browser"><nav className="attempt-nav" aria-label="Agent work attempts"><button type="button" className="ghost" aria-label="Previous attempt" title="Previous attempt" disabled={round === 0} onClick={previous}><ChevronLeft size={16} /></button><b>Attempt {round + 1} of {count}</b><button type="button" className="ghost" aria-label="Next attempt" title="Next attempt" disabled={round >= count - 1} onClick={next}><ChevronRight size={16} /></button></nav>{html ? <iframe key={round} className="page-frame" title={`Attempt ${round + 1}`} sandbox="" srcDoc={html} /> : <iframe key={round} className="page-frame" title={`Attempt ${round + 1}`} sandbox="" src={`${COORDINATOR}/pages/${jobId}/${round}`} />}</div>
+	return (
+		<div className="attempt-browser">
+			<nav className="attempt-nav" aria-label="Agent work attempts">
+				<button type="button" className="ghost" aria-label="Previous attempt" disabled={round === 0} onClick={() => setRound(round - 1)}><ChevronLeft size={16} /></button>
+				<b>Attempt {round + 1} of {count}</b>
+				<button type="button" className="ghost" aria-label="Next attempt" disabled={round >= count - 1} onClick={() => setRound(round + 1)}><ChevronRight size={16} /></button>
+			</nav>
+			<div className="attempt-layout">
+				<iframe key={round} className="page-frame" title={`Work attempt ${round + 1}`} sandbox="" srcDoc={html} src={html === undefined ? `${COORDINATOR}/pages/${state.jobId}/${round}` : undefined} />
+				<Scoreboard s={state} round={round} compact />
+			</div>
+		</div>
+	)
 }
 
 type TimeoutStatus = {
@@ -158,6 +171,7 @@ export default function AgentTown() {
 	const head = useArcHead()
 
 	const [detail, setDetail] = useState<Detail>()
+	const [workOpen, setWorkOpen] = useState(false)
 
 	const go = (q: string) => window.history.replaceState(null, '', q ? `?${q}` : window.location.pathname)
 
@@ -165,13 +179,8 @@ export default function AgentTown() {
 
 	const onWorldClick = (c: WorldClick) => {
 		if (c.kind === 'judge') setDetail(judgeDetail(s, c.index))
-		else if (c.kind === 'pages') {
-			if (!s.pages) return
-			setDetail({
-				title: 'Agent work',
-				body: <AttemptBrowser jobId={s.jobId} count={s.pages} replayRounds={replaying ? (replayData as { rounds: { html: string }[] }).rounds : undefined} />,
-			})
-		} else if (c.kind === 'escrow') setEscrowOpen(true)
+		else if (c.kind === 'pages') setWorkOpen(s.pages > 0)
+		else if (c.kind === 'escrow') setEscrowOpen(true)
 		else {
 			const co = townLayout.companies.find((x) => x.id === c.id)
 			if (co) setDetail({ title: co.name, body: <p>{co.role}</p> })
@@ -202,7 +211,7 @@ export default function AgentTown() {
 			<div className="hud hud-left">
 				<header className="card title-card">
 					<h1>Semantic Quorum</h1>
-					<p className="tag">Agents get paid only when two decision models agree the work meets the brief.</p>
+					<p className="tag">Independent decision models review the work. Chainlink CRE verifies their reports before settlement on Arc.</p>
 					<nav className="modes" aria-label="Mode">
 						{replaying ? (
 							<>
@@ -266,6 +275,7 @@ export default function AgentTown() {
 				</div>
 			)}
 
+			{workOpen && s.pages > 0 && <DetailCard wide d={{ title: 'Agent work', body: <AttemptBrowser state={s} replayRounds={replaying ? replayData.rounds : undefined} /> }} onClose={() => setWorkOpen(false)} />}
 			{detail && <DetailCard d={detail} onClose={() => setDetail(undefined)} />}
 		</div>
 	)

@@ -306,7 +306,7 @@ function DealProofs({ jobId }: { jobId: string }) {
 				if (!response.ok || stopped) return
 				const snapshot = await response.json() as { deal?: { txs?: Record<string, string> }; rounds?: { outcomes?: Outcome[] }[] }
 				const outcomes = snapshot.rounds?.flatMap((round) => round.outcomes ?? []).filter((outcome) => outcome.phase === 'final') ?? []
-				setProof({ submitTx: snapshot.deal?.txs?.submit, outcome: outcomes.at(-1) })
+				setProof({ submitTx: snapshot.deal?.txs?.submit, outcome: outcomes[outcomes.length - 1] })
 			} catch { /* The live status panel reports coordinator connectivity. */ }
 		}
 		void load()
@@ -320,7 +320,7 @@ function DealProofs({ jobId }: { jobId: string }) {
 }
 
 function LiveStep({ jobId, onOpen }: { jobId: string; onOpen: () => void }) {
-	type LiveState = { status: 'working' | 'failed' | 'accepted' | 'rejected'; workerActive: boolean; evaluators?: string; workUrl?: string; workRound?: number; detail?: string; revision?: { round: number; limit: number; active: boolean; failed: string[] } }
+	type LiveState = { status: 'working' | 'failed' | 'accepted' | 'rejected'; workerActive: boolean; evaluationUnavailable?: boolean; evaluators?: string; workUrl?: string; workRound?: number; detail?: string; revision?: { round: number; limit: number; active: boolean; failed: string[] } }
 	const [live, setLive] = useState<LiveState>({ status: 'working', workerActive: true })
 	const [retrying, setRetrying] = useState(false)
 	useEffect(() => {
@@ -336,25 +336,28 @@ function LiveStep({ jobId, onOpen }: { jobId: string; onOpen: () => void }) {
 				const deal = snapshot.deal
 				const events = eventResponse.ok ? await eventResponse.json() as { step: string; status: string; round?: number; data?: Record<string, unknown> }[] : []
 				const logs = events.filter((event) => event.step === 'seller-log').map((event) => String(event.data?.line ?? ''))
-				const failureEvaluation = events.findLast((event) => event.step === 'failure-evaluation')
-				const revisionEvent = events.findLast((event) => event.step === 'seller-writing' && event.data?.reason === 'revise')
+				const latestEvents = [...events].reverse()
+				const failureEvaluation = latestEvents.find((event) => event.step === 'failure-evaluation')
+				const evaluationUnavailable = ['failed', 'unavailable'].includes(failureEvaluation?.status ?? '')
+				const revisionEvent = latestEvents.find((event) => event.step === 'seller-writing' && event.data?.reason === 'revise')
 				const revisionIndex = revisionEvent ? events.lastIndexOf(revisionEvent) : -1
-				const deliveredIndex = events.findLastIndex((event) => event.step === 'delivered')
-				const reviseVerdict = events.findLast((event) => event.step === 'cre' && event.status === 'REVISE')
+				const delivery = latestEvents.find((event) => event.step === 'delivered')
+				const deliveredIndex = delivery ? events.lastIndexOf(delivery) : -1
+				const reviseVerdict = latestEvents.find((event) => event.step === 'cre' && event.status === 'REVISE')
 				const rows = (reviseVerdict?.data?.scorecard as { rows?: { statement?: string; pass?: boolean }[] } | undefined)?.rows ?? []
 				const failedRows = rows.filter((row) => row.pass === false).map((row) => row.statement ?? 'Unmet rubric point').slice(0, 3)
 				const revision = revisionEvent ? { round: revisionEvent.round ?? 1, limit: deal?.revisionLimit ?? 0, active: revisionIndex > deliveredIndex, failed: failedRows } : undefined
 				const gateway = logs.some((line) => /\b502\b|gateway|provider unavailable/i.test(line))
 				const detail = deal?.status === 'failed'
-					? failureEvaluation?.status === 'failed'
-						? 'The worker and evaluator path failed. Escrow stays locked until permissionless timeout rejection.'
+					? evaluationUnavailable
+						? 'Evaluation could not finish. Open the live deal to see the available work and reports.'
 						: failureEvaluation
 							? `Failure artifact evaluated: ${failureEvaluation.status}. Awaiting onchain settlement.`
 							: gateway ? '0G returned a gateway error after retries. Creating a failure artifact for evaluators.' : deal.error
 					: revision ? `Revision ${revision.round} of ${revision.limit}: the agent received the signed criterion-level scorecard.` : undefined
 				const evaluators = deal?.committee?.map((member) => member.evaluatorId.split('.')[0]?.replace(/-\d+$/, '')).map((name) => name ? name[0]?.toUpperCase() + name.slice(1) : '').join(' + ')
 				const latestWork = snapshot.rounds?.filter((round) => round.pageUrl).sort((a, b) => b.round - a.round)[0]
-				setLive({ status: (deal?.status as LiveState['status']) ?? 'working', workerActive: snapshot.workerActive ?? false, evaluators, workUrl: latestWork?.pageUrl ? `${COORDINATOR}${latestWork.pageUrl}` : undefined, workRound: latestWork?.round, detail, revision })
+				setLive({ status: (deal?.status as LiveState['status']) ?? 'working', workerActive: snapshot.workerActive ?? false, evaluationUnavailable, evaluators, workUrl: latestWork?.pageUrl ? `${COORDINATOR}${latestWork.pageUrl}` : undefined, workRound: latestWork?.round, detail, revision })
 			} catch { /* Open live deal still exposes coordinator connectivity errors. */ }
 		}
 		void load()
@@ -366,8 +369,8 @@ function LiveStep({ jobId, onOpen }: { jobId: string; onOpen: () => void }) {
 	const settled = live.status === 'accepted' || live.status === 'rejected'
 	const stalled = live.status === 'working' && !live.workerActive
 	const revising = !!live.revision?.active && !failed && !settled
-	const statusLabel = live.status === 'accepted' ? 'Paid' : live.status === 'rejected' ? 'Refunded' : failed ? 'Agent failed' : stalled ? 'Agent stopped' : revising ? 'Revising' : 'Working'
-	const title = live.status === 'rejected' ? 'REJECT settled on Arc · buyer refunded' : live.status === 'accepted' ? 'ACCEPT settled on Arc · agent paid' : failed ? 'Worker stopped; escrow is still protected' : stalled ? 'No worker is running for this persisted deal' : revising ? `Agent is revising attempt v${(live.revision?.round ?? 0) + 1}` : 'Registered and published to the job queue'
+	const statusLabel = live.status === 'accepted' ? 'Paid' : live.status === 'rejected' ? 'Refunded' : failed ? live.evaluationUnavailable ? 'Evaluation unavailable' : 'Agent failed' : stalled ? 'Agent stopped' : revising ? 'Revising' : 'Working'
+	const title = live.status === 'rejected' ? 'REJECT settled on Arc · buyer refunded' : live.status === 'accepted' ? 'ACCEPT settled on Arc · agent paid' : failed ? live.evaluationUnavailable ? 'Escrow stays protected until timeout' : 'Worker stopped; escrow is still protected' : stalled ? 'No worker is running for this persisted deal' : revising ? `Agent is revising attempt v${(live.revision?.round ?? 0) + 1}` : 'Registered and published to the job queue'
 	const retry = async () => {
 		setRetrying(true)
 		try {
@@ -380,5 +383,5 @@ function LiveStep({ jobId, onOpen }: { jobId: string; onOpen: () => void }) {
 		}
 	}
 
-	return <div className={`step-content live-step ${failed || stalled ? 'failed' : settled ? 'settled' : ''}`}><div className="live-status"><span className="live-dot" /><div><small>LIVE DEAL #{jobId}</small><b>{title}</b>{live.detail && <em>{live.detail}</em>}</div><strong>{statusLabel}</strong></div>{live.revision && <div className="revision-callout"><span>REVISE · ROUND {live.revision.round + 1}</span><b>The escrow stays funded while the agent fixes only the failed rubric points.</b>{live.revision.failed.length > 0 && <ul>{live.revision.failed.map((item) => <li key={item}>{item}</li>)}</ul>}</div>}<div className="live-timeline"><div className="done"><i><Check size={13} /></i><b>Funded</b><small>Arc ERC-8183</small></div><span className="done" /><div className={failed || settled ? 'done' : 'active'}><i>{failed || settled ? <Check size={13} /> : 2}</i><b>{failed ? 'Agent failed' : stalled ? 'Agent stopped' : revising ? `Revising v${(live.revision?.round ?? 0) + 1}` : 'Agent working'}</b><small>Artifact generation</small></div><span className={settled ? 'done' : ''} /><div className={failed || (!revising && live.revision) ? 'active' : settled ? 'done' : ''}><i>3</i><b>{failed ? 'Failure review' : 'Evaluating'}</b><small>{live.evaluators || 'Selected committee'}</small></div><span className={settled ? 'done' : ''} /><div className={settled ? 'done' : ''}><i>4</i><b>CRE verdict</b><small>Signed quorum</small></div><span className={settled ? 'done' : ''} /><div className={settled ? 'done' : ''}><i>{settled ? <Check size={13} /> : 5}</i><b>{live.status === 'rejected' ? 'Refunded' : 'Settled'}</b><small>{live.status === 'rejected' ? 'Buyer receives USDC' : 'USDC payout'}</small></div></div><div className="live-actions">{(failed || stalled) && <button className="market-secondary" type="button" disabled={retrying} onClick={retry}>{retrying ? 'Restarting…' : 'Retry agent'}</button>}<button className="market-primary" type="button" onClick={onOpen}>Open live deal <ArrowRight size={16} /></button></div></div>
+	return <div className={`step-content live-step ${failed || stalled ? 'failed' : settled ? 'settled' : ''}`}><div className="live-status"><span className="live-dot" /><div><small>LIVE DEAL #{jobId}</small><b>{title}</b>{live.detail && <em>{live.detail}</em>}</div><strong>{statusLabel}</strong></div>{live.revision && <div className="revision-callout"><span>REVISE · ROUND {live.revision.round + 1}</span><b>The escrow stays funded while the agent fixes only the failed rubric points.</b>{live.revision.failed.length > 0 && <ul>{live.revision.failed.map((item) => <li key={item}>{item}</li>)}</ul>}</div>}<div className="live-timeline"><div className="done"><i><Check size={13} /></i><b>Funded</b><small>Arc ERC-8183</small></div><span className="done" /><div className={failed || settled ? 'done' : 'active'}><i>{failed || settled ? <Check size={13} /> : 2}</i><b>{live.evaluationUnavailable && live.workUrl ? 'Work available' : failed ? 'Agent failed' : stalled ? 'Agent stopped' : revising ? `Revising v${(live.revision?.round ?? 0) + 1}` : 'Agent working'}</b><small>Artifact generation</small></div><span className={settled ? 'done' : ''} /><div className={failed || (!revising && live.revision) ? 'active' : settled ? 'done' : ''}><i>3</i><b>{live.evaluationUnavailable ? 'Evaluation unavailable' : failed ? 'Failure review' : 'Evaluating'}</b><small>{live.evaluators || 'Assigned decision models'}</small></div><span className={settled ? 'done' : ''} /><div className={settled ? 'done' : ''}><i>4</i><b>CRE verdict</b><small>Signed quorum</small></div><span className={settled ? 'done' : ''} /><div className={settled ? 'done' : ''}><i>{settled ? <Check size={13} /> : 5}</i><b>{live.status === 'rejected' ? 'Refunded' : 'Settled'}</b><small>{live.status === 'rejected' ? 'Buyer receives USDC' : 'USDC payout'}</small></div></div><div className="live-actions">{(failed || stalled) && <button className="market-secondary" type="button" disabled={retrying} onClick={retry}>{retrying ? 'Restarting…' : 'Retry agent'}</button>}<button className="market-primary" type="button" onClick={onOpen}>Open live deal <ArrowRight size={16} /></button></div></div>
 }

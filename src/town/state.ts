@@ -9,6 +9,7 @@ export const txUrl = (h?: unknown) => (typeof h === 'string' && /^0x[0-9a-f]{64}
 export const short = (h?: unknown) => (typeof h === 'string' ? (h.length > 14 ? `${h.slice(0, 6)}…${h.slice(-4)}` : h) : '')
 
 export type JudgeView = { state: 'idle' | 'running' | 'done' | 'failed'; result?: JudgeResult; requestId?: string }
+export type AttemptConsensus = { judges: JudgeView[]; status?: string; scorecard?: Scorecard; txHash?: string; evidenceHash?: string }
 export type CartKind = 'ticket' | 'page' | 'reports' | 'verdict' | 'scorecard' | 'hash' | 'usdc'
 /** A delivery cart driving between two companies (or a hand-off inside one building when from === to). */
 export type Capsule = { id: number; kind: CartKind; from: CompanyId; to: CompanyId }
@@ -32,7 +33,7 @@ export type TownState = {
 	belt: BeltStage
 	crateTag?: string
 	ballot?: string // last stamp
-	scorecard?: Scorecard
+	attempts: Partial<Record<number, AttemptConsensus>>
 	receipts: Receipt[]
 	chainTxs: { id: number; label: string; txHash?: string }[]
 	coins: { judges: number; seller: number; refund: number }
@@ -48,6 +49,7 @@ export const initialState = (): TownState => ({
 	working: {},
 	judges: [{ state: 'idle' }, { state: 'idle' }],
 	pages: 0,
+	attempts: {},
 	belt: 'open',
 	receipts: [],
 	chainTxs: [],
@@ -59,7 +61,7 @@ const usdc = (v?: string) => (v ? `${(Number(v) / 1e6).toLocaleString(undefined,
 
 /** Builds a scorecard from two reports when the event didn't carry one (replay, older coordinators). */
 export const scorecardFrom = (policy: Policy, committee: Committee, results: (JudgeResult | undefined)[], round: number, verdict: string): Scorecard => {
-	const judges = committee.map((m, i) => ({ m, r: results[i] })).filter((x): x is { m: Committee[number]; r: JudgeResult } => !!x.r)
+	const judges = committee.map((m) => ({ m, r: results[m.index] })).filter((x): x is { m: Committee[number]; r: JudgeResult } => !!x.r)
 	const t = (p: string) => policy.profiles[p] ?? { criterionPassBps: 7000, overallAcceptBps: 6000, overallRejectBps: 0 }
 	const rows = policy.criteria.map((c) => {
 		const scores = judges.map(({ m, r }) => {
@@ -77,7 +79,7 @@ export const scorecardFrom = (policy: Policy, committee: Committee, results: (Ju
 	return { round, verdict, rows }
 }
 
-const judgeName = (s: TownState, i: number) => s.committee[i]?.evaluatorId.split('.')[0] ?? `judge ${i}`
+const judgeName = (s: TownState, i: number) => s.committee.find((member) => member.index === i)?.evaluatorId.split('.')[0] ?? `judge ${i}`
 
 export const apply = (prev: TownState, e: TownEvent): TownState => {
 	const s: TownState = { ...prev, seq: Math.max(prev.seq, e.seq), screens: { ...prev.screens }, working: { ...prev.working } }
@@ -94,7 +96,32 @@ export const apply = (prev: TownState, e: TownEvent): TownState => {
 	const focus = (c: CompanyId) => {
 		s.focus = c
 	}
+	const updateAttempt = (change: Partial<AttemptConsensus>, round = e.round) => {
+		s.attempts = { ...s.attempts, [round]: { judges: [], ...s.attempts[round], ...change } }
+	}
 	if (e.round >= 0 && e.step !== 'seller-log') s.round = Math.max(s.round, e.round)
+
+	const judgeStep = /^judge-(\d+)$/.exec(e.step)
+	if (judgeStep) {
+		const i = Number(judgeStep[1])
+		const attempt = s.attempts[e.round]
+		const judges = [...(attempt?.judges ?? [])]
+		const is0gProfile = s.committee.find((member) => member.index === i)?.profileId.startsWith('0g-') === true
+		if (e.status === 'running') judges[i] = { state: 'running' }
+		else if (e.status === 'done') {
+			const result = d.result as JudgeResult | undefined
+			const matchesAttempt = !attempt?.evidenceHash || d.evidenceHash === attempt.evidenceHash
+			judges[i] = { state: 'done', result: matchesAttempt ? result : undefined, requestId: String(d.requestId ?? result?.requestId ?? '') }
+			const is0g = result?.provider ? result.provider === '0g' : is0gProfile
+			receipt(is0g ? '0G' : 'Coordinator', `${judgeName(s, i)} scored v${e.round + 1} · req ${short(judges[i]?.requestId)}`, undefined, is0g && result?.teeVerified === true)
+		} else {
+			judges[i] = { state: 'failed' }
+			receipt(is0gProfile ? '0G' : 'Coordinator', `${judgeName(s, i)} failed: ${String(d.error ?? 'no report')}`)
+		}
+		s.judges = judges
+		updateAttempt({ judges })
+		return s
+	}
 
 	switch (e.step) {
 		case 'deal-created':
@@ -143,46 +170,31 @@ export const apply = (prev: TownState, e: TownEvent): TownState => {
 			s.screens.writer = `v${e.round + 1} → judges`
 			s.judges = s.judges.map(() => ({ state: 'idle' }))
 			s.ballot = undefined
+			updateAttempt({ judges: [], status: undefined, scorecard: undefined, txHash: undefined, evidenceHash: typeof d.evidenceHash === 'string' ? d.evidenceHash : undefined })
 			move('page', 'workshop', 'chamber')
 			break
-		case 'judge-0':
-		case 'judge-1': {
-			const i = Number(e.step.slice(-1))
-			const judges = [...s.judges]
-			const is0gProfile = s.committee[i]?.profileId.startsWith('0g-') === true
-			if (e.status === 'running') judges[i] = { state: 'running' }
-			else if (e.status === 'done') {
-				const result = d.result as JudgeResult | undefined
-				judges[i] = { state: 'done', result, requestId: String(d.requestId ?? result?.requestId ?? '') }
-				const is0g = result?.provider ? result.provider === '0g' : is0gProfile
-				receipt(is0g ? '0G' : 'Coordinator', `${judgeName(s, i)} scored v${e.round + 1} · req ${short(String(d.requestId ?? '').split(',')[0])}`, undefined, is0g && result?.teeVerified === true)
-			} else {
-				judges[i] = { state: 'failed' }
-				receipt(is0gProfile ? '0G' : 'Coordinator', `${judgeName(s, i)} failed: ${String(d.error ?? 'no report')}`)
-			}
-			s.judges = judges
-			break
-		}
 		case 'cre':
 			if (e.status === 'running') {
 				focus('chainlink')
 				s.working.seal = true
 				s.screens.seal = 'checking seals'
+				updateAttempt({ status: 'running' })
 				move('reports', 'chamber', 'chainlink')
 			} else {
 				s.working.seal = false
 				s.ballot = e.status
-				s.screens.seal = e.status === 'WAITING' ? 'waiting: 1 report' : `verdict ${e.status}`
+				s.screens.seal = e.status === 'WAITING' ? 'waiting for reports' : `verdict ${e.status}`
 				const card = d.scorecard as Scorecard | undefined
-				if (card?.rows) s.scorecard = { ...card, round: e.round, verdict: e.status }
-				else if (s.policy && s.judges.every((j) => j.result)) s.scorecard = scorecardFrom(s.policy, s.committee, s.judges.map((j) => j.result), e.round, e.status)
-				receipt('Chainlink', e.status === 'PASS' ? `CRE simulation verified the reports: v${e.round + 1} passed and the agent may submit` : `CRE simulation verified the reports · verdict ${e.status} for v${e.round + 1}`)
+				updateAttempt({ status: e.status, scorecard: card?.rows ? card : s.attempts[e.round]?.scorecard })
+				if (e.status === 'WAITING') receipt('Chainlink', `Waiting for enough valid reports for v${e.round + 1}`)
+				else receipt('Chainlink', e.status === 'PASS' ? `CRE verified the reports and cleared v${e.round + 1} for submission` : `CRE outcome for v${e.round + 1} · ${e.status}`)
 			}
 			break
 		case 'verdict-onchain':
 			focus('arc')
 			s.working.arm = true
 			move('verdict', 'chainlink', 'bank')
+			updateAttempt({ status: e.status, txHash: typeof d.txHash === 'string' ? d.txHash : undefined })
 			if (e.status === 'REVISE') {
 				s.crateTag = `Revise #${e.round + 1}`
 				s.screens.bank = `REVISE · try ${e.round + 2}`
@@ -195,7 +207,7 @@ export const apply = (prev: TownState, e: TownEvent): TownState => {
 				s.screens.bank = 'REJECT · refunded'
 				s.finished = 'REJECT'
 			}
-			receipt('Arc', `${e.status} written by CRE forwarder`, txUrl(d.txHash))
+			receipt('Arc', `${e.status} recorded on Arc`, txUrl(d.txHash))
 			chain(e.status, d.txHash)
 			break
 		case 'submitted':
@@ -235,7 +247,11 @@ export const apply = (prev: TownState, e: TownEvent): TownState => {
 			receipt('Coordinator', 'Worker failure sent to evaluators as a failure artifact')
 			break
 		case 'failure-evaluation':
-			if (e.status === 'failed') receipt('Coordinator', 'Evaluation unavailable · refund unlock shown above')
+			if (e.status === 'failed' || e.status === 'unavailable') {
+				if (s.pages) updateAttempt({ status: 'unavailable' }, s.pages - 1)
+				s.working.seal = false
+				receipt('Coordinator', 'Evaluation unavailable · refund unlock shown above')
+			}
 			break
 	}
 	return s

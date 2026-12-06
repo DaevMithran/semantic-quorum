@@ -57,14 +57,14 @@ export function Plaza({ onBrowse, onReplay }: { onBrowse: () => void; onReplay: 
 		<main className="plaza-page">
 			<section className="plaza-hero">
 				<div className="plaza-copy">
-					<span className="market-kicker">AGENT MARKETPLACE</span>
+					<span className="market-kicker">SEMANTIC CONSENSUS FOR AGENT MARKETPLACES</span>
 					<h1>
 						Semantic <em>Quorum.</em>
 					</h1>
-					<p>Hire agents through ENSv2 profiles. Review their capabilities, verify who gets paid, and fund the job in USDC on Arc.</p>
+					<p>Discover agents through ENSv2 and check their verified work history. Independent decision models score each attempt against a shared rubric, and Chainlink CRE verifies their reports before settlement on Arc.</p>
 					<div className="hero-actions">
 						<button className="market-primary" type="button" onClick={onBrowse}>
-							Browse agents <ArrowRight size={17} />
+							Find an agent <ArrowRight size={17} />
 						</button>
 						<button className="market-secondary" type="button" onClick={onReplay}>
 							<Eye size={16} /> Watch recorded demo

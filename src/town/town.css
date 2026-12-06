@@ -587,7 +587,35 @@ select {
 	background: #fff;
 	margin-top: 10px;
 }
+.work-detail { width: min(1080px, 100%); }
 .attempt-browser { width: 100%; }
+.attempt-layout {
+	display: grid;
+	grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+	align-items: start;
+	gap: 16px;
+	margin-top: 12px;
+}
+.attempt-layout .page-frame { margin: 0; }
+.attempt-layout .board { max-height: 60vh; overflow-y: auto; }
+.consensus-brief { margin: 0; font-size: 14px; line-height: 1.35; }
+.consensus-outcome {
+	margin-top: 8px;
+	padding: 9px 10px;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	background: var(--bg);
+}
+.consensus-outcome p { margin: 5px 0 0; font-size: 13px; line-height: 1.35; }
+.consensus-outcome a { display: inline-block; margin-top: 4px; font-size: 13px; color: var(--link); }
+.consensus-table { overflow-x: auto; }
+.consensus-table .judge-col small { display: block; margin-top: 2px; font-size: 10px; }
+.v-unavailable { background: #ffd0d0; color: #8a1f1f; }
+@media (max-width: 760px) {
+	.attempt-layout { grid-template-columns: minmax(0, 1fr); }
+	.attempt-layout .page-frame { height: 42vh; }
+	.attempt-layout .board { max-height: none; }
+}
 .attempt-nav {
 	display: flex;
 	align-items: center;

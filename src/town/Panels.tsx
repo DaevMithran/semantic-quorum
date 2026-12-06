@@ -5,74 +5,96 @@ import { useEffect, useRef, useState } from 'react'
 import { Maximize2, Minimize2 } from 'lucide-react'
 import { lintCriterion, LIMITS } from './lint'
 import { COORDINATOR } from './sources'
-import { short, type TownState } from './state'
+import { scorecardFrom, short, txUrl, type TownState } from './state'
 import type { Criterion, Policy, Receipt } from './types'
 
 const pct = (bps: number) => `${Math.round(bps / 100)}%`
 
-export const Scoreboard = ({ s, minimized, onToggle }: { s: TownState; minimized?: boolean; onToggle?: () => void }) => {
-	const card = s.scorecard
-	const names = s.committee.length ? s.committee.map((m) => m.evaluatorId.split('-')[0]) : ['laya', 'vela']
-	const rows = card?.rows ?? (s.policy ? [...s.policy.criteria.map((c) => ({ id: c.id, statement: c.statement, must: c.must, scores: [], pass: false })), { id: 'overall', statement: 'Overall quality against the brief', must: true, scores: [], pass: false }] : [])
-	const maxRounds = (s.policy?.revisionLimit ?? 2) + 1
+const modelNames: Record<string, string> = { jev: 'JEV', lingdt: 'LingDT', laya: 'Laya', vela: 'Vela', decider: 'Decider' }
+
+const modelName = (id: string) => {
+	const label = id.split('.')[0]?.replace(/-\d+$/, '') ?? id
+	return modelNames[label] ?? label
+}
+
+const outcomeLabels: Record<string, string> = {
+	PASS: 'Draft passed',
+	REVISE: 'Revision requested',
+	ACCEPT: 'Accepted',
+	REJECT: 'Rejected',
+	WAITING: 'Waiting for valid reports',
+	running: 'CRE checking reports',
+	unavailable: 'Evaluation unavailable',
+	NO_ACTION: 'No verdict issued',
+}
+
+export const Scoreboard = ({ s, round = s.pages ? s.pages - 1 : s.round, minimized, onToggle, compact }: { s: TownState; round?: number; minimized?: boolean; onToggle?: () => void; compact?: boolean }) => {
+	const attempt = s.attempts[round]
+	const failed = attempt?.judges.some((judge) => judge?.state === 'failed')
+	const outcome = attempt?.status
+	const hasVerdict = outcome && ['PASS', 'REVISE', 'ACCEPT', 'REJECT'].includes(outcome)
+	const unavailable = outcome === 'unavailable' || (failed && !hasVerdict)
+	const label = unavailable ? outcomeLabels.unavailable : outcome ? outcomeLabels[outcome] ?? outcome : s.pages ? 'Waiting for reports' : 'Waiting for work'
+	const card = attempt?.scorecard ?? (s.policy && attempt?.judges.some((judge) => judge?.result)
+		? scorecardFrom(s.policy, s.committee, attempt.judges.map((judge) => judge?.result), round, outcome ?? 'WAITING')
+		: undefined)
+	const rows = card?.rows ?? (s.policy ? [...s.policy.criteria.map((c) => ({ id: c.id, statement: c.statement, must: c.must, scores: [] })), { id: 'overall', statement: 'Overall quality against the brief', must: true, scores: [] }] : [])
+	const missingRequirements = outcome === 'REVISE' ? card?.rows.filter((row) => row.id !== 'overall' && row.must && !row.pass) ?? [] : []
+	const tx = txUrl(attempt?.txHash)
+	const note = unavailable
+		? 'A decision model or CRE could not complete the evaluation.'
+		: missingRequirements.length ? `Required criterion below threshold. ${missingRequirements[0]?.statement}`
+		: outcome === 'PASS' ? 'The agent can now submit the evaluated work on Arc.'
+		: undefined
+
 	return (
-		<section className={`board ${minimized ? 'minimized' : ''}`} aria-label="Rubric and evaluator scores">
+		<section className={`board consensus-board ${minimized ? 'minimized' : ''}`} aria-label="Decision model consensus">
 			<header className="board-head">
 				<div className="board-title">
-					<small>LIVE RUBRIC · {s.policy?.criteria.length ?? 0} CRITERIA</small>
-					<h2>{s.policy?.brief ?? 'Post a job to light up the board'}</h2>
+					<h2>Decision model consensus</h2>
+					{!compact && !minimized && s.policy?.brief && <p className="consensus-brief">{s.policy.brief}</p>}
 				</div>
-				{onToggle && <button type="button" className="board-toggle" aria-label={minimized ? 'Expand rubric' : 'Minimize rubric'} title={minimized ? 'Expand rubric' : 'Minimize rubric'} aria-expanded={!minimized} onClick={onToggle}>{minimized ? <Maximize2 size={15} /> : <Minimize2 size={15} />}</button>}
-				{!minimized && <div className="board-meta">
-					{s.jobId && <span>Job {s.jobId}</span>}
-					{s.policy && <span>Now on attempt {Math.min(s.round + 1, maxRounds)} of {maxRounds}</span>}
-					{card && (
-						<span className={`verdict v-${card.verdict.toLowerCase()}`}>
-							Attempt {card.round + 1}: {card.verdict}
-						</span>
-					)}
-				</div>}
+				{onToggle && <button type="button" className="board-toggle" aria-label={minimized ? 'Expand consensus' : 'Minimize consensus'} aria-expanded={!minimized} onClick={onToggle}>{minimized ? <Maximize2 size={15} /> : <Minimize2 size={15} />}</button>}
 			</header>
-			{!minimized && rows.length > 0 && (
-				<table>
-					<thead>
-						<tr>
-							<th scope="col">Check</th>
-							{names.map((n) => (
-								<th key={n} scope="col" className="judge-col">
-									{n[0]?.toUpperCase()}
-									{n.slice(1)}
-								</th>
-							))}
-						</tr>
-					</thead>
-					<tbody>
-						{rows.map((r) => (
-							<tr key={r.id} className={r.id === 'overall' ? 'overall' : undefined}>
-								<th scope="row">
-									{r.statement}
-									{!r.must && <span className="nice"> nice to have</span>}
-								</th>
-								{names.map((n, i) => {
-									const sc = r.scores.find((x) => x.evaluatorIndex === i)
-									return (
-										<td key={n} className={sc ? (sc.pass ? 'pass' : 'fail') : 'empty'}>
-											{sc ? (
-												<motion.span key={`${card?.round}-${sc.bps}`} initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.15 }}>
-													{pct(sc.bps)}
-													<small> / {pct(sc.needBps)}</small>
-												</motion.span>
-											) : (
-												'—'
-											)}
-										</td>
-									)
+			{!minimized && <>
+				<div className="consensus-outcome" aria-live="polite">
+					<div className="board-meta">
+						<span>{s.pages ? `Attempt ${round + 1} · Chainlink CRE` : 'Chainlink CRE'}</span>
+						<strong className={`verdict v-${unavailable ? 'unavailable' : outcome?.toLowerCase() ?? 'waiting'}`}>{label}</strong>
+					</div>
+					{note && <p>{note}</p>}
+					{tx && <a href={tx} target="_blank" rel="noreferrer">View verdict on Arc</a>}
+				</div>
+				{rows.length > 0 && s.committee.length > 0 && <div className="consensus-table">
+					<table>
+						<thead>
+							<tr>
+								<th scope="col">Rubric criterion</th>
+								{s.committee.map((member) => {
+									const judge = attempt?.judges[member.index]
+									return <th key={member.index} scope="col" className="judge-col">
+										<b>{modelName(member.evaluatorId)}</b>
+										<small>{judge?.state === 'failed' ? 'Unavailable' : judge?.result ? 'Signed report' : judge?.state === 'running' ? 'Scoring' : 'Pending'}</small>
+									</th>
 								})}
 							</tr>
-						))}
-					</tbody>
-				</table>
-			)}
+						</thead>
+						<tbody>
+							{rows.map((row) => (
+								<tr key={row.id} className={row.id === 'overall' ? 'overall' : undefined}>
+									<th scope="row">{row.statement}{!row.must && <span className="nice"> Optional</span>}</th>
+									{s.committee.map((member) => {
+										const score = row.scores.find((item) => item.evaluatorIndex === member.index)
+										return <td key={member.index} className={score ? score.pass ? 'pass' : 'fail' : 'empty'}>
+											{score ? <span title={`${pct(score.needBps)} threshold`}>{pct(score.bps)}</span> : '—'}
+										</td>
+									})}
+								</tr>
+							))}
+						</tbody>
+					</table>
+				</div>}
+			</>}
 		</section>
 	)
 }
@@ -84,7 +106,7 @@ export const ReceiptTape = ({ receipts }: { receipts: Receipt[] }) => {
 	}, [receipts.length])
 	return (
 		<ol className="tape" ref={ref} aria-label="Receipts" aria-live="polite">
-			{receipts.length === 0 && <li className="receipt empty">Receipts print here: every 0G call, Chainlink check and Arc transaction.</li>}
+			{receipts.length === 0 && <li className="receipt empty">Evaluator reports, CRE outcomes and Arc transactions appear here.</li>}
 			{receipts.map((r) => (
 				<motion.li key={r.id} className={`receipt src-${r.src.toLowerCase()}`} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }}>
 					<b>{r.src}</b>
@@ -232,9 +254,9 @@ export const Ticket = ({ draft, onClose, onFunded }: { draft: TicketDraft; onClo
 
 export type Detail = { title: string; body: React.ReactNode }
 
-export const DetailCard = ({ d, onClose }: { d: Detail; onClose: () => void }) => (
+export const DetailCard = ({ d, onClose, wide }: { d: Detail; onClose: () => void; wide?: boolean }) => (
 	<div className="overlay" role="dialog" aria-modal="true" aria-labelledby="detail-title" onClick={onClose}>
-		<motion.div className="detail" initial={{ scale: 0.96, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} onClick={(e) => e.stopPropagation()}>
+		<motion.div className={wide ? 'detail work-detail' : 'detail'} initial={{ scale: 0.96, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} onClick={(e) => e.stopPropagation()}>
 			<div className="ticket-head">
 				<h3 id="detail-title">{d.title}</h3>
 				<button type="button" className="ghost" onClick={onClose}>
@@ -271,7 +293,7 @@ export const judgeDetail = (s: TownState, i: number): Detail => {
 						<b>{pct(r.overall.expectedLevelBps)}</b>
 					</li>
 				</ul>
-				<p className="muted">Signed by this judge’s report key; Chainlink CRE only counts reports signed by the two registered judges.</p>
+				<p className="muted">Signed by this judge’s report key; Chainlink CRE verifies reports against the registered committee.</p>
 			</div>
 		),
 	}
